@@ -8,7 +8,7 @@
 
 Windows용 프로그램은 [desktop/README.md](desktop/README.md)에 안내합니다. GitHub Actions가 실제 Windows 테스트와 실행 파일 검증을 통과한 경우에만 Release를 게시합니다.
 
-**[최신 Windows 버전 다운로드](https://github.com/CHOOMINSEON/shot_project/releases/latest)** — `IyoringCutStudio.zip`(Windows 10/11 x64, GPU 런타임 포함 약 1.5GB). 압축을 풀고 `IyoringCutStudio.exe`를 실행합니다. 한 번 설치한 뒤에는 실행할 때 바뀐 코드만 자동으로 받아 적용합니다. 음성 인식 모델(medium 약 1.5GB)은 처음 실행 때 배경에서 준비하며, 그동안에도 영상 연결·컷 편집을 쓸 수 있습니다. 브라우저가 보이지 않으면 실행 창의 **접속 주소:** 를 Chrome/Edge에 붙여 넣으세요.
+**[최신 Windows 버전 다운로드](https://github.com/CHOOMINSEON/iyo_u_u/releases/latest)** — `IyoringCutStudio.zip`(Windows 10/11 x64, GPU 런타임 포함 약 1.5GB). 압축을 풀고 `IyoringCutStudio.exe`를 실행합니다. 한 번 설치한 뒤에는 실행할 때 바뀐 코드만 자동으로 받아 적용합니다. 음성 인식 모델(medium 약 1.5GB)은 처음 실행 때 배경에서 준비하며, 그동안에도 영상 연결·컷 편집을 쓸 수 있습니다. 브라우저가 보이지 않으면 실행 창의 **접속 주소:** 를 Chrome/Edge에 붙여 넣으세요.
 
 결제 없이 사용자 PC에서 실행하고 임시 공개 주소를 만드는 패키지는 [deploy/free-local/README.md](deploy/free-local/README.md)를 참고하세요. 공개 접속은 PC·Docker·인터넷과 터널 연결이 유지되는 동안 가능합니다. 현재 클라우드 환경에서는 공개 터널 연결이 실패했고 공개 배포는 완료하지 못했습니다.
 

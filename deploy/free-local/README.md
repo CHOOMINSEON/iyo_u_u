@@ -13,7 +13,7 @@
 1. [Docker Desktop 공식 설치 안내](https://docs.docker.com/desktop/setup/install/windows-install/)에서 설치합니다. WSL 2 설치·재부팅 안내가 나오면 완료합니다.
 2. Docker Desktop을 실행합니다. 설정의 메모리·디스크 용량을 확인하세요. WSL 2의 메모리 설정은 Docker 공식 안내를 따릅니다.
 3. 받은 ZIP을 **모두 압축 해제**합니다. ZIP 안에서 바로 실행하지 마세요.
-4. `shot_project → deploy → free-local` 폴더의 **start.cmd**를 더블클릭합니다.
+4. `(저장소 폴더) → deploy → free-local` 폴더의 **start.cmd**를 더블클릭합니다.
 5. 로그인에 사용할 **영문/숫자 12자 이상 비밀번호**를 입력하고 Enter를 누릅니다. 입력은 화면에 보이지 않습니다. 첫 설치가 끝나면 실제 접속을 확인한 `https://…trycloudflare.com` 주소를 표시하고 브라우저를 엽니다. 비밀번호로 로그인하세요.
 
 비밀번호는 이 PC의 `.env` 파일에 저장됩니다. ZIP·공개 저장소에 추가하거나 다른 사람에게 보내지 마세요. 이 배포 패키지에는 비밀번호·사용자 영상·기존 프로젝트가 들어 있지 않습니다.

@@ -2,7 +2,7 @@
 
 ## 설치 (처음 한 번)
 
-1. [최신 릴리스](https://github.com/CHOOMINSEON/shot_project/releases/latest)에서 `IyoringCutStudio.zip`을 받습니다(Windows 10/11 x64, GPU 런타임 포함 약 1.5GB).
+1. [최신 릴리스](https://github.com/CHOOMINSEON/iyo_u_u/releases/latest)에서 `IyoringCutStudio.zip`을 받습니다(Windows 10/11 x64, GPU 런타임 포함 약 1.5GB).
 2. 받은 zip을 **우클릭 → 속성 → 하단 '차단 해제' 체크 → 확인**한 뒤 압축을 풉니다. 코드 서명(유료 인증서)이 없어서 Windows가 경고하는 것이고, 바이러스가 있다는 뜻은 아닙니다(소스·SHA-256 공개).
 3. 압축을 푼 **폴더 전체**를 두고(예: `D:\IyoringCutStudio`) 그 안의 `IyoringCutStudio.exe`를 실행합니다. 관리자 권한은 필요 없습니다.
 4. 브라우저가 자동으로 열립니다. 안 보이면 실행 창의 **접속 주소:** 뒤 주소를 Chrome/Edge에 붙여 넣으세요(이 PC에서 10분 동안 한 번 사용).
@@ -29,7 +29,7 @@
 3. 타임라인에서 확인하고, 단축키(E 자르기, Q/W 앞·뒤 삭제, Del, Ctrl+Z)나 왼쪽 채팅("3번 컷 지워", "모든 컷 끝 0.2초 늘려")으로 고칩니다. 채팅에 '도움말'을 치면 명령 목록이 나옵니다.
 4. MP4(자막 없음)와 SRT를 내려받아 캡컷에서 배속·효과음·음악·자막 꾸미기를 합니다.
 
-자동 편집 규칙, 지시문 쓰는 법, 채팅 명령 전체는 [편집 가이드](https://github.com/CHOOMINSEON/shot_project/blob/codex/free-test-package/docs/편집_가이드.md)에 있습니다.
+자동 편집 규칙, 지시문 쓰는 법, 채팅 명령 전체는 [편집 가이드](https://github.com/CHOOMINSEON/iyo_u_u/blob/codex/free-test-package/docs/편집_가이드.md)에 있습니다.
 
 ## 참고
 

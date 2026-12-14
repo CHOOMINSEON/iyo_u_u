@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-REPO = 'CHOOMINSEON/shot_project'
+REPO = 'CHOOMINSEON/iyo_u_u'
 ASSET = 'IyoringCutStudio-update.zip'
 PACKAGES = ('studio', 'desktop')
 
