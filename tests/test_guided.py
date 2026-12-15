@@ -1014,3 +1014,11 @@ def test_word_said_twice_in_one_breath_keeps_one():
 def test_product_name_joined_by_symbol_stays_one_word():
     # 1122: 콘티로 고친 '허니&페어인데'가 '허니'·'페어'로 갈라져 '필링이랑'이 제품 이름이 됐고, 허니페어 상자 컷이 하나도 안 들어갔다.
     assert guided._name_tokens('이마트24도 허니&페어인데') == ['허니페어']
+
+
+def test_pause_trim_matches_finished_videos():
+    # 완성본 61개 실측: 가장 긴 무음 중앙값 0.13초 → 0.3초 넘는 문장 안 쉼은 줄이고, 남기는 숨은 0.2초 미만
+    assert guided.PAUSE_LONG <= .3
+    assert sum(guided.PAUSE_KEEP) < .2
+    m = guided.CHANNEL_STYLE['measured_2026h2']
+    assert m['max_silence'] < .2 and m['speech_coverage'] > .9

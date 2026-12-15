@@ -154,7 +154,11 @@ STYLES = {
 CHANNEL_STYLE = {'multi_product': {'speed': 1.4, 'source_kept_ratio': 0.042, 'audio_cuts': 60, 'median_source_cut': 1.33, 'order': 'chronological',
                                    'hook_seconds': 4, 'hook_shots': 4, 'block_seconds': (8, 15), 'block_end': 'score',
                                    'outro_seconds': 3, 'total_seconds': 69, 'cuts': 52},
-                 'median_cut': 0.9, 'cuts_per_minute': (46, 66), 'loudness_lufs': (-10.4, -8.1),
+                 # 완성본 61개(2026-07~12, 2160x3840) 실측 중앙값·25~75% 범위. 장면 전환은 화면 변화 0.3 기준.
+                 'measured_2026h2': {'videos': 61, 'seconds': 52.8, 'seconds_range': (29.7, 67.3), 'short_seconds': (13, 35), 'long_seconds': (49, 94),
+                                     'max_silence': 0.13, 'speech_coverage': 0.98, 'chars_per_second': 9.1, 'longest_shot': 6.6,
+                                     'hook_openers': ['아니', '요즘', '~다는데/라는데'], 'outro': 'question to viewers (여러분 ~?)'},
+                 'median_cut': 1.0, 'cuts_per_minute': (28, 48), 'loudness_lufs': (-9.3, -8.6),
                  'caption': {'position': 'center', 'words_per_caption': (2, 5), 'font': 'bold white, black outline'},
                  'structure': ['hook(face or food close-up)', 'cooking/unboxing close-ups', 'eating with face', 'verdict/question to camera']}
 
@@ -903,8 +907,9 @@ def speech_head(envelope, start, lo=0.):
 
 VOICE_LEAD = .15        # 실제 목소리(VAD) 시작 앞 여유: 첫 자음이 잘리지 않게
 VOICE_REACH = 1.2       # 인식기 단어 시간이 실제 목소리보다 늦을 때 앞으로 당겨 올 수 있는 최대 거리
-PAUSE_KEEP = (.18, .12)  # 문장 안 긴 쉼을 줄일 때 남기는 앞·뒤 여유(합 0.3초 = 자연스러운 숨)
-PAUSE_LONG = .5          # 이보다 긴 문장 안 쉼만 줄인다
+# 완성본 61개(2026-07~12) 실측: 가장 긴 무음 중앙값 0.13초, 말이 깔린 비율 98%. 사용자 최종본 1215는 0.15초 넘는 무음 0개.
+PAUSE_KEEP = (.1, .06)   # 문장 안 쉼을 줄일 때 남기는 앞·뒤 여유(합 0.16초 = 짧은 숨)
+PAUSE_LONG = .3          # 이보다 긴 문장 안 쉼은 줄인다
 
 
 def snap_to_voice(start, end, voice, lo=0., hi=float('inf'), swallow=False):
