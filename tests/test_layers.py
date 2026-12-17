@@ -77,3 +77,12 @@ def test_main_clip_speed_changes_length_and_is_validated():
     s['clips'][0]['speed'] = 9
     with pytest.raises(ValueError):
         timeline.validate_state(s, ASSETS)
+
+
+def test_main_clip_volume_is_validated():
+    s = state()
+    s['clips'][0]['volume'] = 1.5
+    assert timeline.validate_state(s, ASSETS)['clips'][0]['volume'] == 1.5
+    s['clips'][0]['volume'] = 2.5
+    with pytest.raises(ValueError):
+        timeline.validate_state(s, ASSETS)

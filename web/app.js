@@ -378,7 +378,7 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
   const at=(l,t)=>{const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;};
   function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>b.track-a.track)[0]||null;}
   function syncAudio(t,player){const l=(project&&!rendered&&mode==='edited')?currentAudio(t):null;
-    const ed=!!(project&&!rendered&&mode==='edited');player.muted=ed&&!!clip()?.mute;const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
+    const ed=!!(project&&!rendered&&mode==='edited');player.muted=ed&&!!clip()?.mute;{const v=ed?Math.min(1,clip()?.volume??1):1;if(player.volume!==v)player.volume=v;}const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
     if(!l){if(!la.paused)la.pause();return;}const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
     if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=Math.min(1,l.volume??1);
     if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;

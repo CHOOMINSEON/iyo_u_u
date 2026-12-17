@@ -221,7 +221,9 @@ function layout(){
     el.style.left=(off*p)+'px';el.style.width=Math.max(3,len*p-2)+'px';off+=len;});
   renderLayers();
   layerBox.querySelectorAll('[data-layer]').forEach(el=>{const l=layers().find(x=>x.id===el.dataset.layer);if(!l)return;
-    el.style.left=(l.at*p)+'px';el.style.width=Math.max(3,layerLen(l)*p-2)+'px';});
+    const w=Math.max(3,layerLen(l)*p-2);el.style.left=(l.at*p)+'px';el.style.width=w+'px';
+    // 짧은 조각은 양끝 길이 손잡이가 조각을 다 덮어 끌어 옮길 수 없으므로 손잡이를 줄이거나(좁음) 없앤다(아주 좁음: 확대해서 길이 조절)
+    el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);});
   drawRuler();drawPlayhead();requestAnimationFrame(paint);
 }
 window.layoutTimeline=layout;
@@ -338,18 +340,23 @@ layerBox.addEventListener('pointerdown',e=>{
 window.addEventListener('pointermove',e=>{
   if(ltrim){const t=ltrim,p=pps(),dt=(e.clientX-t.x)/p,a=project.assets.find(x=>x.id===t.l.asset_id),max=a?.metadata.duration??Infinity;
     const sp=layerSpeed(t.l),ds=dt*sp;
-    if(t.side==='l'){const s=snap(Math.min(Math.max(0,t.l.start+ds,t.l.start-t.l.at*sp),t.l.end-frame()));t.v={start:s,at:snap(t.l.at+(s-t.l.start)/sp)};}
-    else t.v={end:snap(Math.max(Math.min(max,t.l.end+ds),t.l.start+frame()))};
+    // 같은 줄 이웃 구간까지만 늘어난다(겹치지 않게)
+    const len0=layerLen(t.l),others=layers().filter(x=>x.id!==t.id&&x.track===t.l.track);
+    const prevEnd=Math.max(0,...others.filter(x=>x.at+layerLen(x)<=t.l.at+EPS).map(x=>x.at+layerLen(x)));
+    const nextAt=Math.min(Infinity,...others.filter(x=>x.at>=t.l.at+len0-EPS).map(x=>x.at));
+    if(t.side==='l'){const s=snap(Math.min(Math.max(0,t.l.start+ds,t.l.start-(t.l.at-prevEnd)*sp),t.l.end-frame()));t.v={start:s,at:snap(t.l.at+(s-t.l.start)/sp)};}
+    else t.v={end:snap(Math.max(Math.min(max,t.l.end+ds,t.l.end+(nextAt-t.l.at-len0)*sp),t.l.start+frame()))};
     const n={...t.l,...t.v};t.el.style.left=n.at*p+'px';t.el.style.width=Math.max(3,layerLen(n)*p-2)+'px';t.el.classList.add('trimming');
     window.trimTip((t.side==='l'?n.at:n.at+layerLen(n))*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${layerLen(n).toFixed(2)}초${sp!==1?' ('+sp+'배속)':''}`);requestAnimationFrame(paint);return;}
   if(!lpress)return;const dx=e.clientX-lpress.x,dy=e.clientY-lpress.y;
+  if(lpress.moved){const wr=wrap.getBoundingClientRect();if(e.clientY>wr.bottom-24)wrap.scrollTop+=12;else if(e.clientY<wr.top+24)wrap.scrollTop-=12;}
   if(!lpress.moved){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;lpress.moved=true;hideCut();lpress.el.classList.add('moving');document.body.classList.add('clip-moving');}
   const row=rowAt(e.clientY);content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   const len=layerLen(lpress.l),rk=row&&row!==mainRow&&row!=='below'?+row.dataset.track:lpress.l.track;
   const at=snapEdges(Math.max(0,lpress.l.at+dx/pps()),len,rk,lpress.id);lpress.at=at;lpress.el.style.left=at*pps()+'px';
   if(row!==mainRow){const k=row==='below'?null:rk,free=k===null?0:clashes(k,at,len,lpress.id)?freeTrack(k,at,len,lpress.id):k;
     lpress.el.classList.toggle('clash',free===null);
-    window.trimTip(at*pps(),free===null?'여기는 빈 줄이 없어 놓을 수 없어요':free&&free!==k?`겹쳐서 ${free}번 줄에 놓여요`:clock(at,true));}
+    window.trimTip(at*pps(),free===null?'여기는 빈 줄이 없어 놓을 수 없어요':free&&free!==k?`겹쳐서 ${free+1}번 줄에 놓여요`:clock(at,true));}
   if(row===mainRow){lpress.target='main';mainRow.classList.add('drop-row');const spot=dropSpot(e.clientX,null);if(spot)spot.el.classList.add(spot.after?'drop-after':'drop-before');lpress.spot=spot;}
   else if(row==='below'){lpress.target=Math.min(MAX_LAYERS,layerBox.children.length+1);}
   else if(row){lpress.target=+row.dataset.track;row.classList.add('drop-row');if(row!==lpress.el.parentElement)row.appendChild(lpress.el);}
@@ -365,9 +372,13 @@ window.addEventListener('pointerup',e=>{
     mutate(s=>{s.layers=s.layers.filter(x=>x.id!==p.id);s.clips.splice(to,0,{id:uuid(),asset_id:p.l.asset_id,start:p.l.start,end:p.l.end,label:p.l.label||'',frame:p.l.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));return;}
   const want=typeof p.target==='number'?p.target:p.l.track,at=p.at??p.l.at,track=freeTrack(want,at,layerLen(p.l),p.id);
   if(track===null){toast('그 자리는 다섯 줄 모두 소리·화면이 있어 놓을 수 없어요. 빈 곳으로 옮겨 주세요.');layout();return;}
-  if(track!==want)toast(`다른 구간과 겹쳐서 ${track}번 줄에 놓았어요.`);
-  mutate(s=>{const l=s.layers.find(x=>x.id===p.id);if(l){l.at=at;l.track=track;}}).catch(error=>{toast(error.message);layout();});
+  if(track!==want)toast(`다른 구간과 겹쳐서 ${track+1}번 줄에 놓았어요.`);
+  selectedLayer=p.id;
+  mutate(s=>{const l=s.layers.find(x=>x.id===p.id);if(l){l.at=at;l.track=track;}}).then(()=>showLayer(p.id)).catch(error=>{toast(error.message);layout();});
 });
+// 옮긴 레이어가 타임라인 칸 밖(아래 줄)에 있으면 보이게 스크롤
+function showLayer(id){requestAnimationFrame(()=>{const el=layerBox.querySelector(`[data-layer="${id}"]`);if(!el)return;const r=el.getBoundingClientRect(),w=wrap.getBoundingClientRect();
+  if(r.bottom>w.bottom)wrap.scrollTop+=r.bottom-w.bottom+8;else if(r.top<w.top)wrap.scrollTop-=w.top-r.top+8;});}
 function layerClick(l,e){
   const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
@@ -500,6 +511,25 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){
         if(x.visual_asset_id&&v!==1){skipped++;continue;}
         if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${v}× 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});});
+  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+})();
+// 소리 크기: 선택한 기본 줄 구간·레이어(여러 개 골랐으면 모두)의 소리를 0~200%로.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
+  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·오디오 소리 크기 (100% = 원래 크기)';
+  box.innerHTML='<span id="vol-target">소리</span><select id="layer-volume" disabled>'+[0,.25,.5,.75,1,1.25,1.5,1.75,2].map(v=>`<option value="${v}">${Math.round(v*100)}%</option>`).join('')+'</select>';
+  row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#vol-target');
+  function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
+    if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
+  function refresh(){const t=target();sel.disabled=!t;const n=editMulti.size+layerSel.size;lab.textContent=n>1?`소리 (${n}개)`:'소리';
+    if(!t)sel.value='1';
+    if(t){const v=+(t.item.volume??1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${Math.round(v*100)}%</option>`);sel.value=String(v);}}
+  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;
+    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'?[t.item.id]:[]);
+    const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
+    mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(v===1)delete x.volume;else x.volume=v;}})
+      .then(()=>toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`)).catch(error=>{toast(error.message);refresh();});});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
 })();

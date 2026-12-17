@@ -77,6 +77,9 @@ def validate_state(state, assets):
             raise ValueError('화면을 바꿔 얹은 구간에는 속도를 줄 수 없어요.')
         if not isinstance(clip.get('mute', False), bool):
             raise ValueError('구간 소리 끄기 값이 올바르지 않습니다.')
+        volume = clip.get('volume', 1)
+        if not finite(volume) or not 0 <= volume <= 2:
+            raise ValueError('구간 소리 크기는 0~2 사이로 설정해 주세요.')
         frame = clip.get('frame', {})
         if frame.get('mode', 'fit') not in ['fit', 'fill', 'blur']:
             raise ValueError('지원하지 않는 화면 설정입니다.')
@@ -663,6 +666,8 @@ def build_import(pending, state, assets):
             item['speed'] = c['speed']   # 기본 줄 슬로우·빠르게
         if c.get('mute'):
             item['mute'] = True          # 화면만 쓰는 구간(대사는 소리 전용 레이어로)
+        if 'volume' in c:
+            item['volume'] = c['volume']  # 구간 소리 크기(1 = 원래 크기)
         clips.append(item)
     layers = []
     for l in pending['layers']:

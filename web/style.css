@@ -364,3 +364,7 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 .cap-times{display:flex;flex-direction:column;gap:3px;flex:0 0 auto}.cap-t{width:72px!important;padding:3px 5px!important;font-size:11px;font-variant-numeric:tabular-nums;background:transparent;color:var(--muted);border:1px solid var(--line)!important;border-radius:6px!important}.cap-row.now .cap-t{color:var(--ink);border-color:#fff!important}.cap-del{flex:0 0 auto;padding:4px 8px;font-size:11px;background:transparent;color:var(--muted);border:1px solid var(--line)}.cap-del:hover{color:#ff8a8a;border-color:#ff8a8a}
 
 .layer-clip.clash{box-shadow:inset 0 0 0 2px #ff5a5a,0 6px 18px #000a}
+
+/* 짧은 레이어 조각: 손잡이를 줄여 가운데를 잡고 옮길 수 있게 */
+.layer-clip.narrow .trim{width:5px}
+.layer-clip.tiny .trim{display:none}
