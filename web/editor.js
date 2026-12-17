@@ -216,7 +216,7 @@ function renderLayers(){
   layerBox.innerHTML=html;
 }
 function layout(){
-  if(!project)return;const p=pps();content.style.width=Math.floor(total()*p+30)+'px';
+  if(!project)return;const p=pps(),far=Math.max(total(),...layers().map(l=>l.at+layerLen(l)));content.style.width=Math.floor(far*p+30)+'px';   // 기본 줄 끝 뒤로 밀린 소리도 보이게
   let off=0;track().querySelectorAll('[data-clip]').forEach(el=>{const c=project.state.clips[+el.dataset.clip];if(!c)return;const len=clipLen(c);
     el.style.left=(off*p)+'px';el.style.width=Math.max(3,len*p-2)+'px';off+=len;});
   renderLayers();
@@ -558,5 +558,18 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   document.addEventListener('keydown',e=>{if(e.key!=='r'&&e.key!=='R')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;e.preventDefault();btn.click();});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  refresh();
+})();
+
+// 연결 켜기/끄기(캡컷 '연결'처럼): 켜면 레이어·떼어 낸 소리가 밑의 기본 줄 화면에 붙어 같이 잘리고·지워지고·당겨진다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-link';btn.className='ghost link-toggle';
+  row.appendChild(btn);
+  function refresh(){const on=window.linkOn();btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',String(on));
+    btn.textContent=on?'🔗 연결 켜짐':'🔗 연결 꺼짐';
+    btn.title=on?'켜짐: 기본 줄을 자르거나 지우면 그 위 소리·레이어도 같이 잘리고 당겨져요. 누르면 꺼요.':'꺼짐: 기본 줄을 고쳐도 소리·레이어는 지금 시간에 그대로 있어요. 누르면 켜요.';}
+  btn.addEventListener('click',()=>{localStorage.setItem('studio-link',window.linkOn()?'0':'1');refresh();
+    toast(window.linkOn()?'연결을 켰어요. 기본 줄을 자르면 그 위 소리도 같이 잘려요.':'연결을 껐어요. 소리·레이어는 시간 위치 그대로 있어요.');});
   refresh();
 })();

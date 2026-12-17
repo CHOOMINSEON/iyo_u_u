@@ -368,3 +368,4 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 /* 짧은 레이어 조각: 손잡이를 줄여 가운데를 잡고 옮길 수 있게 */
 .layer-clip.narrow .trim{width:5px}
 .layer-clip.tiny .trim{display:none}
+.link-toggle.on{background:#13c4b333;color:#5ff0e2;box-shadow:inset 0 0 0 1px #5ff0e2}

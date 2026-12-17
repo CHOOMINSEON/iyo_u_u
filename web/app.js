@@ -37,17 +37,53 @@ async function loadProject(id){planFormProject=null;captionFindings.clear();$('p
 function remember(state){history.push(clone(state));if(history.length>40)history.shift();future=[];}
 // 기본 줄 구간 길이·순서가 바뀌면 소리 전용 레이어(대사)가 붙어 있던 화면 순간을 따라 옮겨진다.
 // 레이어가 시작하는 지점의 기본 줄 구간(원본 시각)을 기억했다가 바뀐 타임라인에서 같은 원본 시각 위치로 옮긴다.
+// 연결(캡컷 '연결'처럼): 켜 두면 레이어(소리 전용 포함)가 밑에 깔린 기본 줄 화면에 붙어 있다.
+// 기본 줄 구간을 자르거나 지우거나 앞뒤를 잘라 내면, 그 화면 위의 레이어 부분도 같이 잘리고·지워지고·당겨진다.
+// 이번 편집에서 사용자가 직접 옮기거나 길이를 바꾼 레이어는 건드리지 않는다. 끄면 레이어는 시간 위치 그대로.
+window.linkOn=()=>localStorage.getItem('studio-link')!=='0';
 function followClips(old,next){
-  const offs=st=>{const m=new Map();let o=0;for(const c of st.clips||[]){m.set(c.id,{c,o});o+=clipLen(c);}return m;};
-  const before=offs(old),after=offs(next),moved=new Set();
-  for(const l of next.layers||[]){if(!l.audio_only)continue;const p=(old.layers||[]).find(x=>x.id===l.id);if(!p||p.at!==l.at||p.track!==l.track)continue;
-    let hit=null;for(const v of before.values()){const len=clipLen(v.c);if(p.at>=v.o-1e-6&&p.at<v.o+len-1e-6){hit=v;break;}}
-    if(!hit)continue;const now=after.get(hit.c.id);if(!now)continue;
-    const src=hit.c.start+(p.at-hit.o)*clipSpeed(hit.c);
-    const inside=src>=now.c.start-1e-6&&src<now.c.end;
-    const at=inside?now.o+(src-now.c.start)/clipSpeed(now.c):now.o+(p.at-hit.o);
-    const f=next.fps||30,v=Math.max(0,Math.round(at*f)/f);if(Math.abs(v-l.at)>1e-6){l.at=v;moved.add(l.id);}}
-  return moved.size;}
+  if(!window.linkOn())return 0;
+  const f=next.fps||30,F=v=>Math.round(v*f)/f,EP=1e-6;
+  const list=st=>{const out=[];let o=0;for(const c of st.clips||[]){const len=clipLen(c);out.push({c,o,len});o+=len;}return {out,total:o};};
+  const A=list(old),B=list(next),oldIds=new Set((old.clips||[]).map(c=>c.id));
+  const same=(a,b)=>a&&b&&a.at===b.at&&a.track===b.track&&a.start===b.start&&a.end===b.end&&(a.speed||1)===(b.speed||1);
+  // 예전 구간 k의 원본 [s0,s1) → 새 기본 줄에서 그 원본이 놓인 편집 시간 조각들
+  function place(k,s0,s1){const res=[];
+    for(const n of B.out){if(n.c.asset_id!==k.c.asset_id)continue;if(n.c.id!==k.c.id&&oldIds.has(n.c.id))continue;
+      const a=Math.max(s0,n.c.start),b=Math.min(s1,n.c.end);if(b-a<EP)continue;
+      res.push({src0:a,src1:b,x:n.o+(a-n.c.start)/clipSpeed(n.c)});}
+    return res;}
+  let changed=0;const out=[];
+  for(const l of next.layers||[]){const p=(old.layers||[]).find(x=>x.id===l.id);
+    if(!p||!same(p,l)){out.push(l);continue;}
+    const ls=l.speed||1,len=(l.end-l.start)/ls,pieces=[];
+    let x=l.at;const end=l.at+len;
+    // 밑의 화면 속도만 바뀐 경우: 대사를 자르지 않고 시작 지점만 따라 통째로 옮긴다
+    const under=A.out.filter(v=>v.o<end-EP&&v.o+v.len>l.at+EP),sped=under.some(v=>{const n=B.out.find(w=>w.c.id===v.c.id);return n&&clipSpeed(n.c)!==clipSpeed(v.c);});
+    if(sped){const k=under[0];if(!k){out.push(l);continue;}const q=place(k,k.c.start+(Math.max(l.at,k.o)-k.o)*clipSpeed(k.c),k.c.end)[0];
+      if(!q){out.push(l);continue;}const v=F(Math.max(0,q.x-Math.max(0,k.o-l.at)));if(Math.abs(v-l.at)>EP){l.at=v;changed++;}out.push(l);continue;}
+    while(x<end-EP){
+      const k=A.out.find(v=>x>=v.o-EP&&x<v.o+v.len-EP);
+      if(!k){pieces.push({x:x+(B.total-A.total),u0:l.start+(x-l.at)*ls,u1:l.end});break;}   // 기본 줄 끝 뒤: 길이 변화만큼 이동
+      const segEnd=Math.min(end,k.o+k.len),cs=clipSpeed(k.c);
+      const s0=k.c.start+(x-k.o)*cs,s1=k.c.start+(segEnd-k.o)*cs;
+      for(const q of place(k,s0,s1)){const dx=(q.src0-s0)/cs;            // 이 화면 조각 안에서 레이어가 시작하는 지점
+        const segLen=(q.src1-q.src0)/cs;
+        if(segLen<EP)continue;const u0=l.start+(x+dx-l.at)*ls;pieces.push({x:q.x,u0,u1:u0+segLen*ls});}
+      x=segEnd;}
+    // 편집 시간·원본 시간이 이어지는 조각은 하나로
+    pieces.sort((a,b)=>a.x-b.x);const merged=[];
+    for(const q of pieces){const m=merged[merged.length-1];if(m&&Math.abs(m.x+(m.u1-m.u0)/ls-q.x)<2e-3&&Math.abs(m.u1-q.u0)<2e-3)m.u1=q.u1;else merged.push({...q});}
+    const keep=merged.map(q=>({x:F(Math.max(0,q.x)),u0:F(q.u0),u1:F(q.u1)})).filter(q=>q.u1-q.u0>=1/f-EP);
+    const unchanged=keep.length===1&&Math.abs(keep[0].x-l.at)<EP&&Math.abs(keep[0].u0-l.start)<EP&&Math.abs(keep[0].u1-l.end)<EP;
+    if(unchanged){out.push(l);continue;}
+    changed++;keep.forEach((q,i)=>out.push({...clone(l),id:i?uuid():l.id,at:q.x,start:q.u0,end:q.u1}));}
+  // 원래 바로 이어 붙어 있던 같은 줄 조각(한 문장)이 서로 겹치게 되면 뒤 조각을 앞 조각 끝으로 민다
+  const ol=(old.layers||[]),lenOf=l=>(l.end-l.start)/(l.speed||1);
+  for(const a of ol)for(const b of ol){if(a===b||a.track!==b.track||Math.abs(a.at+lenOf(a)-b.at)>1.5/f)continue;
+    const na=out.find(x=>x.id===a.id),nb=out.find(x=>x.id===b.id);if(!na||!nb||na.track!==nb.track)continue;
+    const e=F(na.at+lenOf(na));if(nb.at<e-EP&&nb.at>=na.at){nb.at=e;changed++;}}
+  next.layers=out;return changed;}
 function mutate(fn, track=true){
   saving++;
   const task=saveQueue.catch(()=>{}).then(async()=>{
@@ -374,15 +410,19 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
 // 레이어 미리보기: 편집본 재생 중 그 시간에 걸린 맨 위 영상 레이어를 화면 위에 겹쳐 보여준다(소리는 기본 줄 그대로).
 (function(){
   const lv=$('layer-video');if(!lv)return;let raf=null;
-  const la=new Audio();la.preload='auto';
+  const pool=[0,1,2].map(()=>{const a=new Audio();a.preload='auto';return a;});   // 겹친 소리 레이어도 함께 들리게(최대 3개)
   const at=(l,t)=>{const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;};
-  function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>b.track-a.track)[0]||null;}
-  function syncAudio(t,player){const l=(project&&!rendered&&mode==='edited')?currentAudio(t):null;
+  function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>a.track-b.track).slice(0,pool.length);}
+  function syncAudio(t,player){const ls=(project&&!rendered&&mode==='edited')?currentAudio(t):[];
     const ed=!!(project&&!rendered&&mode==='edited');player.muted=ed&&!!clip()?.mute;{const v=ed?Math.min(1,clip()?.volume??1):1;if(player.volume!==v)player.volume=v;}const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
-    if(!l){if(!la.paused)la.pause();return;}const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
-    if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=Math.min(1,l.volume??1);
-    if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;
-    if(player.paused){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});}
+    // 이미 그 레이어를 틀고 있는 소리는 그대로 두고, 새 레이어만 빈 소리에 맡긴다(끊김 방지)
+    const ids=new Set(ls.map(l=>l.id));pool.forEach(la=>{if(!ids.has(la.dataset.lid))la.dataset.lid='';});
+    for(const l of ls)if(!pool.some(la=>la.dataset.lid===l.id)){const free=pool.find(la=>!la.dataset.lid);if(free)free.dataset.lid=l.id;}
+    pool.forEach(la=>{const l=ls.find(x=>x.id===la.dataset.lid);if(!l){if(!la.paused)la.pause();return;}
+      const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
+      if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=Math.min(1,l.volume??1);
+      if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;
+      if(player.paused){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});});}
   function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false||l.audio_only)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
     return ls.sort((a,b)=>b.track-a.track)[0]||null;}
   function sync(){const player=$('player');syncAudio(project?editedPosition():0,player);if(!project||rendered||mode!=='edited'){lv.style.display='none';lv.pause();return;}
