@@ -154,10 +154,24 @@ let zoom=1;try{zoom=Math.max(1,+localStorage.getItem('studio-zoom')||1);}catch{}
 const layers=()=>project?.state.layers||[];
 const layerSpeed=l=>l.speed||1;
 const layerLen=l=>(l.end-l.start)/layerSpeed(l);
+// 같은 줄에서 다른 레이어와 겹치는지, 겹치면 비어 있는 가까운 줄 찾기, 이웃 끝·재생선·컷 경계에 붙이기
+const EPS=1e-4;
+function clashes(k,at,len,ignore,list=layers()){return list.some(x=>x.id!==ignore&&x.track===k&&x.at<at+len-EPS&&x.at+layerLen(x)>at+EPS);}
+function freeTrack(prefer,at,len,ignore,list=layers()){const order=[prefer];for(let d=1;d<MAX_LAYERS;d++)order.push(prefer+d,prefer-d);
+  for(const k of order)if(k>=1&&k<=MAX_LAYERS&&!clashes(k,at,len,ignore,list))return k;return null;}
+function snapEdges(at,len,k,ignore){const tol=8/pps(),pts=[];
+  try{pts.push(editedPosition());}catch{}
+  let off=0;for(const c of project.state.clips){pts.push(off);off+=clipLen(c);}pts.push(off);
+  for(const x of layers())if(x.id!==ignore&&x.track===k)pts.push(x.at,x.at+layerLen(x));
+  // 가까운 붙일 자리 중 그 줄에서 겹치지 않는 곳을 먼저 고른다(겹치면 다른 줄로 밀려나므로)
+  const cand=[];for(const q of pts){if(Math.abs(at-q)<tol)cand.push(q);if(Math.abs(at+len-q)<tol)cand.push(q-len);}
+  cand.sort((u,v)=>Math.abs(u-at)-Math.abs(v-at));
+  const fit=[at,...cand].filter(c=>c>=0).sort((u,v)=>Math.abs(u-at)-Math.abs(v-at)).find(c=>!clashes(k,snap(c),len,ignore));
+  return snap(Math.max(0,fit??cand[0]??at));}
 function total(){let t=editedLength();for(const l of layers())t=Math.max(t,l.at+layerLen(l));return Math.max(t,1);}
 function pps(){return Math.max(.0001,(wrap.clientWidth-30)/total())*zoom;}
 const timeAt=clientX=>Math.max(0,(clientX-content.getBoundingClientRect().left)/pps());
-let selectedLayer=null,focusLayer=false;const layerSel=new Set();
+let selectedLayer=null,focusLayer=false;const layerSel=new Set();window.layerSelSet=layerSel;
 // 확대·축소 막대(타임라인 제목 줄 오른쪽)
 const zoomBox=document.createElement('span');zoomBox.className='zoom-box';
 zoomBox.innerHTML='<button type="button" data-zoom="out" title="축소 (Ctrl+휠)">－</button><input type="range" id="tl-zoom" min="0" max="100" step="1" aria-label="타임라인 확대"><button type="button" data-zoom="in" title="확대 (Ctrl+휠)">＋</button><button type="button" data-zoom="fit" title="전체 보기">맞춤</button>';
@@ -330,8 +344,12 @@ window.addEventListener('pointermove',e=>{
     window.trimTip((t.side==='l'?n.at:n.at+layerLen(n))*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${layerLen(n).toFixed(2)}초${sp!==1?' ('+sp+'배속)':''}`);requestAnimationFrame(paint);return;}
   if(!lpress)return;const dx=e.clientX-lpress.x,dy=e.clientY-lpress.y;
   if(!lpress.moved){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;lpress.moved=true;hideCut();lpress.el.classList.add('moving');document.body.classList.add('clip-moving');}
-  const at=snap(Math.max(0,lpress.l.at+dx/pps()));lpress.at=at;lpress.el.style.left=at*pps()+'px';
   const row=rowAt(e.clientY);content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
+  const len=layerLen(lpress.l),rk=row&&row!==mainRow&&row!=='below'?+row.dataset.track:lpress.l.track;
+  const at=snapEdges(Math.max(0,lpress.l.at+dx/pps()),len,rk,lpress.id);lpress.at=at;lpress.el.style.left=at*pps()+'px';
+  if(row!==mainRow){const k=row==='below'?null:rk,free=k===null?0:clashes(k,at,len,lpress.id)?freeTrack(k,at,len,lpress.id):k;
+    lpress.el.classList.toggle('clash',free===null);
+    window.trimTip(at*pps(),free===null?'여기는 빈 줄이 없어 놓을 수 없어요':free&&free!==k?`겹쳐서 ${free}번 줄에 놓여요`:clock(at,true));}
   if(row===mainRow){lpress.target='main';mainRow.classList.add('drop-row');const spot=dropSpot(e.clientX,null);if(spot)spot.el.classList.add(spot.after?'drop-after':'drop-before');lpress.spot=spot;}
   else if(row==='below'){lpress.target=Math.min(MAX_LAYERS,layerBox.children.length+1);}
   else if(row){lpress.target=+row.dataset.track;row.classList.add('drop-row');if(row!==lpress.el.parentElement)row.appendChild(lpress.el);}
@@ -339,14 +357,16 @@ window.addEventListener('pointermove',e=>{
 });
 window.addEventListener('pointerup',e=>{
   if(ltrim){const t=ltrim;ltrim=null;window.trimTip(null);t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));if(!t.v)return;mutate(s=>{const l=s.layers.find(x=>x.id===t.id);if(l)Object.assign(l,t.v);}).catch(error=>toast(error.message));return;}
-  if(!lpress)return;const p=lpress;lpress=null;document.body.classList.remove('clip-moving');content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
+  if(!lpress)return;const p=lpress;lpress=null;document.body.classList.remove('clip-moving');window.trimTip(null);p.el.classList.remove('clash');content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   if(!p.moved){layerClick(p.l,e);return;}
   if(p.target==='main'){
     const a=project.assets.find(x=>x.id===p.l.asset_id);if(a?.metadata?.has_video===false||p.l.audio_only){toast('소리만 있는 파일은 기본 줄에 놓을 수 없어요.');layout();return;}
     let to=p.spot?+p.spot.el.dataset.clip+(p.spot.after?1:0):project.state.clips.length;
     mutate(s=>{s.layers=s.layers.filter(x=>x.id!==p.id);s.clips.splice(to,0,{id:uuid(),asset_id:p.l.asset_id,start:p.l.start,end:p.l.end,label:p.l.label||'',frame:p.l.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));return;}
-  const track=typeof p.target==='number'?p.target:p.l.track;
-  mutate(s=>{const l=s.layers.find(x=>x.id===p.id);if(l){l.at=p.at??l.at;l.track=track;}}).catch(error=>{toast(error.message);layout();});
+  const want=typeof p.target==='number'?p.target:p.l.track,at=p.at??p.l.at,track=freeTrack(want,at,layerLen(p.l),p.id);
+  if(track===null){toast('그 자리는 다섯 줄 모두 소리·화면이 있어 놓을 수 없어요. 빈 곳으로 옮겨 주세요.');layout();return;}
+  if(track!==want)toast(`다른 구간과 겹쳐서 ${track}번 줄에 놓았어요.`);
+  mutate(s=>{const l=s.layers.find(x=>x.id===p.id);if(l){l.at=at;l.track=track;}}).catch(error=>{toast(error.message);layout();});
 });
 function layerClick(l,e){
   const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
@@ -360,8 +380,9 @@ function removeLayer(){if(!selectedLayer)throw Error('삭제할 레이어를 선
 function mainDropToLayer(p,e){
   const row=rowAt(e.clientY);if(!row||row===mainRow)return false;
   const k=row==='below'?Math.min(MAX_LAYERS,layerBox.children.length+1):+row.dataset.track;const c=project.state.clips[p.i];if(!c)return false;
-  const at=snap(Math.max(0,timeAt(e.clientX)-p.grab));
-  mutate(s=>{s.clips.splice(p.i,1);s.layers=s.layers||[];s.layers.push({id:uuid(),track:k,asset_id:c.asset_id,start:c.start,end:c.end,at,label:c.label||'',frame:c.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));
+  const at=snap(Math.max(0,timeAt(e.clientX)-p.grab)),free=freeTrack(k,at,clipLen(c),null);
+  if(free===null){toast('그 자리는 다섯 줄 모두 차 있어 내려놓을 수 없어요.');return true;}
+  mutate(s=>{s.clips.splice(p.i,1);s.layers=s.layers||[];s.layers.push({id:uuid(),track:free,asset_id:c.asset_id,start:c.start,end:c.end,at,label:c.label||'',frame:c.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));
   return true;
 }
 window.timelineHooks={mainDropToLayer,rowAt:y=>rowAt(y),mainRow,timeAt};
@@ -388,7 +409,8 @@ function resolvePending(){
     for(const {p,a} of ready){const dur=Math.floor(a.metadata.duration*(s.fps||30))/(s.fps||30);
       s.clips=s.clips.filter(c=>!(c.asset_id===a.id&&c.start===0));        // 올리면서 기본 줄 끝에 자동으로 붙은 것은 치운다
       const key=p.track+':'+p.at,at=cursor[key]??p.at;cursor[key]=at+dur;
-      s.layers.push({id:uuid(),track:p.track,asset_id:a.id,start:0,end:dur,at,label:a.name.replace(/\.[^.]+$/,''),frame:{mode:'fit',x:.5,y:.5,zoom:1}});}
+      const k=freeTrack(p.track,at,dur,null,s.layers)??Math.min(MAX_LAYERS,p.track);
+      s.layers.push({id:uuid(),track:k,asset_id:a.id,start:0,end:dur,at,label:a.name.replace(/\.[^.]+$/,''),frame:{mode:'fit',x:.5,y:.5,zoom:1}});}
   }).catch(error=>toast(error.message)).finally(()=>{resolving=false;});
 }
 
@@ -462,18 +484,22 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
 
 // 재생 속도(슬로우·빠르게): 레이어를 선택했으면 그 레이어, 아니면 선택한 기본 줄 구간에 적용.
 (function(){
-  const row=document.querySelector('.edit-tools');if(!row)return;
+  const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
   const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우)';
   box.innerHTML='<span id="speed-target">속도</span><select id="layer-speed" disabled>'+[.25,.33,.5,.56,.67,.75,1,1.25,1.5,2,3,4].map(v=>`<option value="${v}">${v}×</option>`).join('')+'</select>';
   row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#speed-target');
   function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
     if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
-  function refresh(){const t=target();sel.disabled=!t;lab.textContent=t?.kind==='layer'?'레이어 속도':'구간 속도';
+  function refresh(){const t=target();sel.disabled=!t;const n=editMulti.size+layerSel.size;lab.textContent=n>1?`속도 (${n}개)`:t?.kind==='layer'?'레이어 속도':'구간 속도';
     if(t){const v=+(t.item.speed||1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${+v.toFixed(4)}×</option>`);sel.value=String(v);}}
-  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;const id=t.item.id;
-    mutate(s=>{const x=t.kind==='layer'?(s.layers||[]).find(y=>y.id===id):s.clips.find(y=>y.id===id);if(!x)return;
-      if(t.kind==='clip'&&x.visual_asset_id&&v!==1)throw Error('화면을 바꿔 얹은 구간에는 속도를 줄 수 없어요.');
-      if(v===1)delete x.speed;else x.speed=v;}).catch(error=>{toast(error.message);refresh();});});
+  // 끌어서 여러 개를 골랐으면(기본 줄 구간·레이어) 고른 것 모두에 적용한다.
+  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;
+    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'?[t.item.id]:[]);
+    const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
+    let skipped=0;
+    mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){
+        if(x.visual_asset_id&&v!==1){skipped++;continue;}
+        if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${v}× 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
 })();

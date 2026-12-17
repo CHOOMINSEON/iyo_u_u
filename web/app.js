@@ -35,10 +35,23 @@ function editedPosition(){if(rendered)return $('player').currentTime;return mode
 async function loadProjects(preferred){const list=await api('/projects');$('projects').innerHTML='<option value="">프로젝트 선택</option>'+list.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');const id=preferred||list[0]?.id;if(id){$('projects').value=id;await loadProject(id);}}
 async function loadProject(id){planFormProject=null;captionFindings.clear();$('player').pause();rendered=null;currentSource=null;project=await api('/projects/'+id);selected=0;activeAsset=project.assets.find(a=>a.status==='ready')?.id||project.assets[0]?.id;history=[];future=[];currentJobIds=new Map();latestAuto=null;latestExport=null;latestScript=null;scriptFormProject=null;draw();await poll();}
 function remember(state){history.push(clone(state));if(history.length>40)history.shift();future=[];}
+// 기본 줄 구간 길이·순서가 바뀌면 소리 전용 레이어(대사)가 붙어 있던 화면 순간을 따라 옮겨진다.
+// 레이어가 시작하는 지점의 기본 줄 구간(원본 시각)을 기억했다가 바뀐 타임라인에서 같은 원본 시각 위치로 옮긴다.
+function followClips(old,next){
+  const offs=st=>{const m=new Map();let o=0;for(const c of st.clips||[]){m.set(c.id,{c,o});o+=clipLen(c);}return m;};
+  const before=offs(old),after=offs(next),moved=new Set();
+  for(const l of next.layers||[]){if(!l.audio_only)continue;const p=(old.layers||[]).find(x=>x.id===l.id);if(!p||p.at!==l.at||p.track!==l.track)continue;
+    let hit=null;for(const v of before.values()){const len=clipLen(v.c);if(p.at>=v.o-1e-6&&p.at<v.o+len-1e-6){hit=v;break;}}
+    if(!hit)continue;const now=after.get(hit.c.id);if(!now)continue;
+    const src=hit.c.start+(p.at-hit.o)*clipSpeed(hit.c);
+    const inside=src>=now.c.start-1e-6&&src<now.c.end;
+    const at=inside?now.o+(src-now.c.start)/clipSpeed(now.c):now.o+(p.at-hit.o);
+    const f=next.fps||30,v=Math.max(0,Math.round(at*f)/f);if(Math.abs(v-l.at)>1e-6){l.at=v;moved.add(l.id);}}
+  return moved.size;}
 function mutate(fn, track=true){
   saving++;
   const task=saveQueue.catch(()=>{}).then(async()=>{
-    requireProject();const old=clone(project.state), next=clone(project.state);fn(next);
+    requireProject();const old=clone(project.state), next=clone(project.state);fn(next);followClips(old,next);
     $('save-status').textContent='저장 중…';
     try{const result=await api('/projects/'+project.id,{method:'PUT',body:JSON.stringify({revision:project.revision,state:next,name:$('project-name').value.trim()||project.name})});if(track)remember(old);project=result;rendered=null;draw();}
     catch(error){localStorage.setItem('studio-recovery-'+project.id,JSON.stringify(next));if(error.message.includes('변경되었')){project=await api('/projects/'+project.id);draw();}throw error;}
