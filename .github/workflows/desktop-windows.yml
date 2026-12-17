@@ -38,7 +38,15 @@ jobs:
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg-full.7z'
-          Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-full_build.7z' -OutFile $archive
+          # gyan.dev가 내려가 있으면 같은 빌드의 GitHub 사본(GyanD/codexffmpeg)에서 받는다. 아래 SHA-256 검사는 그대로.
+          $sources = @('https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-full_build.7z',
+                       'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build.7z')
+          $got = $false
+          foreach ($url in $sources) {
+            try { Invoke-WebRequest $url -OutFile $archive; $got = $true; break }
+            catch { Write-Warning "FFmpeg 다운로드 실패: $url ($($_.Exception.Message.Split([Environment]::NewLine)[0]))" }
+          }
+          if (-not $got) { throw 'FFmpeg download failed from all sources' }
           $expected = 'f0e46253c70dfe902bac915dfb4224f0cf1b7c6eeab9da2ccc9a5581f9a71b13'
           if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw 'FFmpeg SHA-256 mismatch' }
           New-Item -ItemType Directory -Force desktop/vendor | Out-Null
