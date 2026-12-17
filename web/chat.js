@@ -4,7 +4,7 @@
 (function(){
 const box=()=>$('chat-log');
 const FPS=()=>project?.state.fps||30,snap=t=>Math.round(t*FPS())/FPS();
-const len=c=>c.end-c.start;
+const len=c=>clipLen(c);
 const fmt=s=>s>=60?`${Math.floor(s/60)}분 ${(s%60).toFixed(1)}초`:`${(+s).toFixed(s<10?2:1).replace(/\.?0+$/,'')}초`;
 const STYLE_MAP={해석:'commentary',영화:'commentary',드라마:'commentary',애니:'commentary',먹방:'cook_mukbang',원테이크:'oneshot',레시피:'recipe',요리:'recipe',맛집:'restaurant',식당:'restaurant',브이로그:'vlog',현장:'vlog',체험:'vlog',일상:'vlog'};
 let thread=[];

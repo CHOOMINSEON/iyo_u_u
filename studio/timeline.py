@@ -20,6 +20,16 @@ def layer_speed(layer):
     return float(value) if finite(value) and value > 0 else 1.
 
 
+def clip_speed(clip):
+    value = clip.get('speed', 1)
+    return float(value) if finite(value) and value > 0 else 1.
+
+
+def clip_length(clip):
+    """편집본에서 기본 줄 구간이 차지하는 길이(원본 구간 ÷ 속도)."""
+    return (clip['end'] - clip['start']) / clip_speed(clip)
+
+
 def layer_length(layer):
     """편집본에서 레이어가 차지하는 길이(원본 구간 ÷ 속도)."""
     return (layer['end'] - layer['start']) / layer_speed(layer)
@@ -60,6 +70,13 @@ def validate_state(state, assets):
         clip['end'] = min(round(end * fps) / fps, math.floor(asset['metadata']['duration'] * fps) / fps)
         if clip['end'] <= clip['start']:
             raise ValueError('유지 구간은 출력 프레임 하나 이상이어야 합니다.')
+        speed = clip.get('speed', 1)
+        if not finite(speed) or not LAYER_SPEED[0] <= speed <= LAYER_SPEED[1]:
+            raise ValueError('구간 속도는 0.25~4배 사이로 설정해 주세요.')
+        if speed != 1 and clip.get('visual_asset_id'):
+            raise ValueError('화면을 바꿔 얹은 구간에는 속도를 줄 수 없어요.')
+        if not isinstance(clip.get('mute', False), bool):
+            raise ValueError('구간 소리 끄기 값이 올바르지 않습니다.')
         frame = clip.get('frame', {})
         if frame.get('mode', 'fit') not in ['fit', 'fill', 'blur']:
             raise ValueError('지원하지 않는 화면 설정입니다.')
@@ -90,6 +107,10 @@ def validate_state(state, assets):
         layer['at'] = round(at * fps) / fps
         if layer['end'] <= layer['start']:
             raise ValueError('레이어 구간은 출력 프레임 하나 이상이어야 합니다.')
+        if not isinstance(layer.get('audio_only', False), bool) or not isinstance(layer.get('mute', False), bool):
+            raise ValueError('레이어 소리 설정이 올바르지 않습니다.')
+        if layer.get('audio_only') and layer.get('mute'):
+            raise ValueError('소리만 쓰는 레이어는 음소거할 수 없어요.')
         speed = layer.get('speed', 1)
         if not finite(speed) or not LAYER_SPEED[0] <= speed <= LAYER_SPEED[1]:
             raise ValueError('레이어 속도는 0.25~4배 사이로 설정해 주세요.')
@@ -111,12 +132,13 @@ def validate_state(state, assets):
 
 
 def duration(clips):
-    return sum(c['end'] - c['start'] for c in clips)
+    return sum(clip_length(c) for c in clips)
 
 
 def signature(state):
     content = [{'id': c.get('id'), 'asset_id': c.get('asset_id'),
-                'start': round(float(c['start']), 9), 'end': round(float(c['end']), 9)}
+                'start': round(float(c['start']), 9), 'end': round(float(c['end']), 9),
+                **({'speed': c['speed']} if c.get('speed', 1) != 1 else {}), **({'mute': True} if c.get('mute') else {})}
                for c in state.get('clips', [])]
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
@@ -330,10 +352,10 @@ def generate_captions(state, assets, target=14):
     offsets, offset = [], 0.
     for clip in clips:
         offsets.append(offset)
-        offset += clip['end'] - clip['start']
+        offset += clip_length(clip)
 
     def contiguous(a, b):
-        return a['asset_id'] == b['asset_id'] and abs(a['end'] - b['start']) < .02
+        return a['asset_id'] == b['asset_id'] and abs(a['end'] - b['start']) < .02 and clip_speed(a) == clip_speed(b) == 1
 
     # 1) 단어마다 '목소리가 가장 많이 들어 있는 컷' 하나를 고르고, 같은 단어(원본·단어 번호)는 영상 전체에서 한 번만 쓴다.
     #    (1122 프로젝트 실측: 0.27초 몽타주 컷 4개에 '먼저'가 4번, 쉼을 뺀 컷 3개에 '필링까지'가 3번 나왔다.)
@@ -347,6 +369,8 @@ def generate_captions(state, assets, target=14):
         runs.append(run)
     best = {}
     for i, clip in enumerate(clips):
+        if clip.get('mute') or clip_speed(clip) != 1:
+            continue   # 소리를 끈 구간·속도를 바꾼 구간에는 원본 대사 자막을 붙이지 않는다
         if clip['asset_id'] not in aligned:
             # 영상 콘티의 편의점·제품 이름으로 인식 오류를 고친다('수유 소금우유는' → 'CU 소금우유는', '호주차' → '호지차')
             aligned[clip['asset_id']] = conti.correct_words(voice_words(assets[clip['asset_id']]), state.get('storyboard', ''))
@@ -631,13 +655,22 @@ def build_import(pending, state, assets):
     import uuid
     ids = pending['assets']
     frame = {'mode': 'fill', 'x': .5, 'y': .5, 'zoom': 1}
-    clips = [{'id': uuid.uuid4().hex, 'asset_id': ids[c['file']], 'start': c['start'], 'end': c['end'],
-              'label': str(c.get('label') or '')[:80], 'frame': dict(c.get('frame') or frame)} for c in pending['clips']]
+    clips = []
+    for c in pending['clips']:
+        item = {'id': uuid.uuid4().hex, 'asset_id': ids[c['file']], 'start': c['start'], 'end': c['end'],
+                'label': str(c.get('label') or '')[:80], 'frame': dict(c.get('frame') or frame)}
+        if c.get('speed', 1) != 1:
+            item['speed'] = c['speed']   # 기본 줄 슬로우·빠르게
+        if c.get('mute'):
+            item['mute'] = True          # 화면만 쓰는 구간(대사는 소리 전용 레이어로)
+        clips.append(item)
     layers = []
     for l in pending['layers']:
         item = {'id': uuid.uuid4().hex, 'asset_id': ids[l['file']], 'start': l['start'], 'end': l['end'], 'at': l['at'],
                 'track': int(l.get('track', 1)), 'label': str(l.get('label') or '')[:80], 'frame': dict(l.get('frame') or frame),
-                'mute': bool(l.get('mute', True))}
+                'mute': bool(l.get('mute', True)) and not l.get('audio_only')}
+        if l.get('audio_only'):
+            item['audio_only'] = True    # 소리만 까는 레이어(화면은 기본 줄)
         if l.get('speed', 1) != 1:
             item['speed'] = l['speed']
         if 'volume' in l:

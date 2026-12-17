@@ -288,7 +288,7 @@ def render(ident, payload):
             visual = db.get_asset(clip['visual_asset_id']) if clip.get('visual_asset_id') else None
             key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview], sort_keys=True).encode()).hexdigest()
             piece = work / f'{key}.mp4'
-            clip_length = clip['end'] - clip['start']
+            clip_length = timeline.clip_length(clip)
             if not piece.exists():
                 partial = work / f'{key}.partial.mp4'
                 partial.unlink(missing_ok=True)
@@ -311,7 +311,7 @@ def render(ident, payload):
         concat = work / 'concat.txt'
         paths = [p.as_posix().replace("'", "'\\''") for p in pieces]
         concat.write_text(''.join("file '" + path + "'\n" for path in paths), encoding='utf-8')
-        audio = join_piece_audio(pieces, [c['end'] - c['start'] for c in clips], work, lambda: is_cancelled(ident))
+        audio = join_piece_audio(pieces, [timeline.clip_length(c) for c in clips], work, lambda: is_cancelled(ident))
         run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-f', 'concat', '-safe', '0', '-i', concat,
                     '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
                     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', output],

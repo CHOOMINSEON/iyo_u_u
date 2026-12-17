@@ -143,7 +143,8 @@ def frame_filter(metadata, frame, width, height, fps):
 def render_piece(source, clip, metadata, output, work, fps, quality, preview, cancelled, progress,
                  visual_source=None, visual_metadata=None):
     width, height = (360, 640) if preview else (1080, 1920)
-    length = clip['end'] - clip['start']
+    speed = float(clip.get('speed', 1) or 1)
+    length = (clip['end'] - clip['start']) / speed   # 편집본 위 길이(슬로우면 길어짐)
     args = ['-protocol_whitelist', 'file,pipe', '-ss', str(clip['start']), '-i', source]
     video_map = '0:v:0'
     if visual_source:
@@ -152,8 +153,10 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
     if not metadata['has_audio']:
         args += ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']
     args += ['-t', str(length), '-map', video_map, '-map', '0:a:0' if metadata['has_audio'] else ('2:a:0' if visual_source else '1:a:0'),
-             '-vf', ('setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration='+str(length)+',' if visual_source else '')+frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps),
-             '-af', f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005',
+             '-vf', ('setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration='+str(length)+',' if visual_source else '')
+                    + (f'setpts=(PTS-STARTPTS)/{speed:.6f},' if speed != 1 else '') + frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps),
+             '-af', (f'asetpts=PTS-STARTPTS,{atempo_chain(speed)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
+                    + (',volume=0' if clip.get('mute') else ''),   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔
              '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'fast', '-crf', '25' if preview else ('18' if quality == 'high' else '21'),
              '-maxrate', '30M' if quality == 'high' else '20M', '-bufsize', '60M' if quality == 'high' else '40M',
              '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
@@ -211,7 +214,7 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
         index += 1
         args += ['-ss', f"{layer['start']:.3f}", '-t', f'{length * speed:.3f}', '-i', str(layer['source'])]
         at = layer['at']
-        if meta.get('has_video', True):
+        if meta.get('has_video', True) and not layer.get('audio_only'):   # 오디오 추출 레이어는 소리만
             frame = dict(layer.get('frame') or {})
             if frame.get('mode') == 'blur':
                 frame['mode'] = 'fit'

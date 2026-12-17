@@ -10,7 +10,7 @@ let dragFrom=null,trimming=null;
 function playhead(){
   if(!project?.state.clips.length)return null;
   const t=$('player').currentTime||0;
-  if(rendered){let off=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],len=c.end-c.start;if(t<off+len||i===project.state.clips.length-1)return{index:i,time:c.start+Math.min(len,Math.max(0,t-off))};off+=len;}}
+  if(rendered){let off=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],len=clipLen(c);if(t<off+len||i===project.state.clips.length-1)return{index:i,time:c.start+Math.min(len,Math.max(0,t-off))*clipSpeed(c)};off+=len;}}
   if(mode==='edited'&&clip())return{index:selected,time:t};
   return null;
 }
@@ -183,7 +183,7 @@ window.timelineScroll=dir=>{wrap.scrollLeft+=dir*wrap.clientWidth*.12;};
 function keepVisible(){const x=playheadX();if(x===null)return;if(x<wrap.scrollLeft+20||x>wrap.scrollLeft+wrap.clientWidth-40)wrap.scrollLeft=Math.max(0,x-wrap.clientWidth/2);}
 window.timelineKeepVisible=keepVisible;
 window.timelineNudge=(dt)=>{const x=playheadX(),t=x===null?0:x/pps();seekTo(Math.max(0,t+dt));requestAnimationFrame(keepVisible);setTimeout(keepVisible,120);};
-window.timelineJump=(dir)=>{const x=playheadX(),t=x===null?0:x/pps(),edges=[0];let off=0;for(const c of project.state.clips){off+=c.end-c.start;edges.push(off);}
+window.timelineJump=(dir)=>{const x=playheadX(),t=x===null?0:x/pps(),edges=[0];let off=0;for(const c of project.state.clips){off+=clipLen(c);edges.push(off);}
   const e=dir<0?[...edges].reverse().find(v=>v<t-1e-3):edges.find(v=>v>t+1e-3);if(e===undefined)return;seekTo(Math.min(e,off-frame()/2));requestAnimationFrame(keepVisible);setTimeout(keepVisible,120);};
 wrap.addEventListener('scroll',()=>requestAnimationFrame(()=>{drawRuler();paint();drawPlayhead();}));
 
@@ -194,7 +194,7 @@ function renderLayers(){
   for(let k=1;k<=rows;k++){
     html+=`<div class="tl-row layer-row" data-track="${k}"><canvas class="row-canvas"></canvas><span class="row-no">${k+1}</span>`;
     for(const l of layers().filter(x=>x.track===k)){
-      const a=project.assets.find(x=>x.id===l.asset_id),audio=a?.metadata?.has_video===false;
+      const a=project.assets.find(x=>x.id===l.asset_id),audio=a?.metadata?.has_video===false||l.audio_only;
       html+=`<div class="layer-clip ${audio?'audio':''} ${l.id===selectedLayer?'active':''} ${layerSel.has(l.id)?'multi':''}" data-layer="${l.id}" title="${esc(l.label||a?.name||'')}"><i class="trim trim-l" data-ltrim="l"></i><span class="clip-head">${audio?'♪ ':''}${esc(l.label||a?.name||'레이어')}${(l.speed||1)!==1?`<span class="speed-tag">${l.speed}×</span>`:''}</span><i class="trim trim-r" data-ltrim="r"></i></div>`;
     }
     html+='</div>';
@@ -203,7 +203,7 @@ function renderLayers(){
 }
 function layout(){
   if(!project)return;const p=pps();content.style.width=Math.floor(total()*p+30)+'px';
-  let off=0;track().querySelectorAll('[data-clip]').forEach(el=>{const c=project.state.clips[+el.dataset.clip];if(!c)return;const len=c.end-c.start;
+  let off=0;track().querySelectorAll('[data-clip]').forEach(el=>{const c=project.state.clips[+el.dataset.clip];if(!c)return;const len=clipLen(c);
     el.style.left=(off*p)+'px';el.style.width=Math.max(3,len*p-2)+'px';off+=len;});
   renderLayers();
   layerBox.querySelectorAll('[data-layer]').forEach(el=>{const l=layers().find(x=>x.id===el.dataset.layer);if(!l)return;
@@ -226,8 +226,8 @@ function seekTo(t){
   const p=$('player');p.pause();
   if(rendered){p.currentTime=Math.min(t,(p.duration||t+1)-.01);drawPlayhead();return;}
   let off=0;const clips=project?.state.clips||[];
-  for(let i=0;i<clips.length;i++){const c=clips[i],len=c.end-c.start;if(t<off+len||i===clips.length-1){
-    const at=snap(c.start+Math.min(len-frame()/2,Math.max(0,t-off)));
+  for(let i=0;i<clips.length;i++){const c=clips[i],len=clipLen(c);if(t<off+len||i===clips.length-1){
+    const at=snap(c.start+Math.min(len-frame()/2,Math.max(0,t-off))*clipSpeed(c));
     if(i!==selected||mode!=='edited')selectClip(i,false);
     setSource('/api/assets/'+c.asset_id+'/video',at,false);drawPlayhead();return;}off+=len;}
 }
@@ -342,7 +342,7 @@ window.addEventListener('pointerup',e=>{
   if(!lpress)return;const p=lpress;lpress=null;document.body.classList.remove('clip-moving');content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   if(!p.moved){layerClick(p.l,e);return;}
   if(p.target==='main'){
-    const a=project.assets.find(x=>x.id===p.l.asset_id);if(a?.metadata?.has_video===false){toast('소리만 있는 파일은 기본 줄에 놓을 수 없어요.');layout();return;}
+    const a=project.assets.find(x=>x.id===p.l.asset_id);if(a?.metadata?.has_video===false||p.l.audio_only){toast('소리만 있는 파일은 기본 줄에 놓을 수 없어요.');layout();return;}
     let to=p.spot?+p.spot.el.dataset.clip+(p.spot.after?1:0):project.state.clips.length;
     mutate(s=>{s.layers=s.layers.filter(x=>x.id!==p.id);s.clips.splice(to,0,{id:uuid(),asset_id:p.l.asset_id,start:p.l.start,end:p.l.end,label:p.l.label||'',frame:p.l.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));return;}
   const track=typeof p.target==='number'?p.target:p.l.track;
@@ -393,8 +393,8 @@ function resolvePending(){
 }
 
 // 재생 위치 표시선(모든 줄을 가로지름)
-function playheadX(){const h=playhead();if(!h)return null;let off=0;for(let i=0;i<h.index;i++){const c=project.state.clips[i];off+=c.end-c.start;}
-  return (off+h.time-project.state.clips[h.index].start)*pps();}
+function playheadX(){const h=playhead();if(!h)return null;let off=0;for(let i=0;i<h.index;i++){const c=project.state.clips[i];off+=clipLen(c);}
+  const c=project.state.clips[h.index];return (off+(h.time-c.start)/clipSpeed(c))*pps();}
 function drawPlayhead(){const el=lineHead,x=playheadX();if(x===null){el.classList.add('hidden');return;}el.style.left=x+'px';el.style.top=wrap.scrollTop+'px';el.style.height=wrap.clientHeight+'px';el.classList.remove('hidden');}
 $('player').addEventListener('timeupdate',drawPlayhead);$('player').addEventListener('seeked',drawPlayhead);
 // 재생 중에는 매 프레임 선을 옮기고, 화면 밖으로 나가면 따라 스크롤한다.
@@ -460,15 +460,47 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   for(const id of drafts){const el=$(id);if(!el)continue;try{const v=localStorage.getItem(key(id));if(v!==null&&v!==el.value&&!el.matches(':focus'))el.value=v;}catch{}}},700);
 })();
 
-// 선택한 레이어의 재생 속도(슬로우·빠르게). 기본 줄 소리와 별개로 화면만 느리거나 빠르게 보여요.
+// 재생 속도(슬로우·빠르게): 레이어를 선택했으면 그 레이어, 아니면 선택한 기본 줄 구간에 적용.
 (function(){
   const row=document.querySelector('.edit-tools');if(!row)return;
-  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 레이어 재생 속도 (1 미만 = 슬로우)';
-  box.innerHTML='레이어 속도<select id="layer-speed" disabled>'+[.25,.33,.5,.56,.67,.75,1,1.25,1.5,2,3,4].map(v=>`<option value="${v}">${v}×</option>`).join('')+'</select>';
-  row.appendChild(box);const sel=box.querySelector('select');
-  function refresh(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);sel.disabled=!l;if(l){const v=l.speed||1;if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${v}×</option>`);sel.value=String(v);}}
-  sel.addEventListener('change',()=>{const id=window.selectedLayerId?.(),v=+sel.value;if(!id)return;
-    mutate(s=>{const l=(s.layers||[]).find(x=>x.id===id);if(!l)return;if(v===1)delete l.speed;else l.speed=v;}).catch(error=>toast(error.message));});
+  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우)';
+  box.innerHTML='<span id="speed-target">속도</span><select id="layer-speed" disabled>'+[.25,.33,.5,.56,.67,.75,1,1.25,1.5,2,3,4].map(v=>`<option value="${v}">${v}×</option>`).join('')+'</select>';
+  row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#speed-target');
+  function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
+    if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
+  function refresh(){const t=target();sel.disabled=!t;lab.textContent=t?.kind==='layer'?'레이어 속도':'구간 속도';
+    if(t){const v=+(t.item.speed||1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${+v.toFixed(4)}×</option>`);sel.value=String(v);}}
+  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;const id=t.item.id;
+    mutate(s=>{const x=t.kind==='layer'?(s.layers||[]).find(y=>y.id===id):s.clips.find(y=>y.id===id);if(!x)return;
+      if(t.kind==='clip'&&x.visual_asset_id&&v!==1)throw Error('화면을 바꿔 얹은 구간에는 속도를 줄 수 없어요.');
+      if(v===1)delete x.speed;else x.speed=v;}).catch(error=>{toast(error.message);refresh();});});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+})();
+
+// 오디오 추출: 선택한 기본 줄 구간의 소리를 위 레이어 줄(소리 전용)로 떼어 내고, 구간 자체는 소리를 끈다.
+// 떼어 낸 소리는 화면과 따로 옮기고·자르고·지울 수 있다. 다시 누르면(소리 끈 구간 선택 시) 원래대로 합친다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-extract-audio';btn.className='ghost';btn.title='선택한 구간의 소리를 위 레이어 줄로 떼어 내요 (R)';
+  row.appendChild(btn);
+  const targets=()=>{const cs=project?.state.clips||[];const idx=(typeof editMulti!=='undefined'&&editMulti.size)?[...editMulti]:[selected];return idx.filter(i=>cs[i]).sort((a,b)=>a-b);};
+  function refresh(){if(!project){btn.disabled=true;return;}const t=targets();btn.disabled=!t.length;
+    const allMuted=t.length&&t.every(i=>project.state.clips[i].mute);btn.innerHTML=allMuted?'♪ 오디오 되돌리기':'♪ 오디오 추출 <kbd>R</kbd>';btn.dataset.mode=allMuted?'restore':'extract';}
+  function extract(){const idx=targets();if(!idx.length)throw Error('소리를 떼어 낼 구간을 선택해 주세요.');
+    return mutate(s=>{s.layers=s.layers||[];const offs=[];let off=0;for(const c of s.clips){offs.push(off);off+=clipLen(c);}
+      const len=l=>(l.end-l.start)/(l.speed||1);let made=0;
+      for(const i of idx){const c=s.clips[i];if(c.mute)continue;if(clipSpeed(c)!==1)throw Error('속도를 바꾼 구간은 소리를 떼어 낼 수 없어요. 1×로 되돌린 뒤 해 주세요.');const a=offs[i],b=a+clipLen(c);
+        let k=1;for(;k<=5;k++){if(!s.layers.some(l=>l.track===k&&l.at<b-1e-3&&l.at+len(l)>a+1e-3))break;}
+        if(k>5)throw Error('소리를 놓을 빈 레이어 줄이 없어요. 겹치는 레이어를 정리해 주세요.');
+        s.layers.push({id:uuid(),track:k,asset_id:c.asset_id,start:c.start,end:c.end,at:a,label:'♪ '+(c.label||'오디오'),audio_only:true,from_clip:c.id,frame:{mode:'fit',x:.5,y:.5,zoom:1}});
+        c.mute=true;made++;}
+      if(!made)throw Error('이미 소리를 떼어 낸 구간이에요.');}).then(()=>toast('소리를 레이어 줄로 떼어 냈어요. 화면과 따로 편집할 수 있어요.'));}
+  function restore(){const idx=targets();return mutate(s=>{const ids=new Set(idx.map(i=>s.clips[i].id));
+      for(const i of idx)delete s.clips[i].mute;s.layers=(s.layers||[]).filter(l=>!(l.audio_only&&ids.has(l.from_clip)));}).then(()=>toast('떼어 낸 소리를 지우고 구간 소리를 다시 켰어요.'));}
+  btn.addEventListener('click',()=>{(btn.dataset.mode==='restore'?restore():extract()).catch(e=>toast(e.message));});
+  document.addEventListener('keydown',e=>{if(e.key!=='r'&&e.key!=='R')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;e.preventDefault();btn.click();});
+  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  refresh();
 })();

@@ -24,10 +24,13 @@ function action(id, fn){bind(id,'click',fn);}
 function requireProject(){if(!project)throw Error('먼저 프로젝트를 만들거나 선택해 주세요.');return project;}
 function clip(){return project?.state.clips[selected];}
 function asset(){return project?.assets.find(a=>a.id===activeAsset);}
-function editedLength(state=project?.state){return (state?.clips||[]).reduce((n,c)=>n+c.end-c.start,0);}
+// 기본 줄 구간의 편집본 위 길이(원본 구간 ÷ 구간 속도). 슬로우 구간은 길어진다.
+function clipSpeed(c){return c?.speed||1;}
+function clipLen(c){return (c.end-c.start)/clipSpeed(c);}
+function editedLength(state=project?.state){return (state?.clips||[]).reduce((n,c)=>n+clipLen(c),0);}
 function captionSynced(){return project?.state.captions?.signature===project?.signature;}
-function selectedOffset(){return (project?.state.clips||[]).slice(0,selected).reduce((n,c)=>n+c.end-c.start,0);}
-function editedPosition(){if(rendered)return $('player').currentTime;return mode==='source'?$('player').currentTime:Math.max(0,selectedOffset()+$('player').currentTime-(clip()?.start||0));}
+function selectedOffset(){return (project?.state.clips||[]).slice(0,selected).reduce((n,c)=>n+clipLen(c),0);}
+function editedPosition(){if(rendered)return $('player').currentTime;return mode==='source'?$('player').currentTime:Math.max(0,selectedOffset()+($('player').currentTime-(clip()?.start||0))/clipSpeed(clip()));}
 
 async function loadProjects(preferred){const list=await api('/projects');$('projects').innerHTML='<option value="">프로젝트 선택</option>'+list.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');const id=preferred||list[0]?.id;if(id){$('projects').value=id;await loadProject(id);}}
 async function loadProject(id){planFormProject=null;captionFindings.clear();$('player').pause();rendered=null;currentSource=null;project=await api('/projects/'+id);selected=0;activeAsset=project.assets.find(a=>a.status==='ready')?.id||project.assets[0]?.id;history=[];future=[];currentJobIds=new Map();latestAuto=null;latestExport=null;latestScript=null;scriptFormProject=null;draw();await poll();}
@@ -54,7 +57,7 @@ function draw(){
   $('analysis-asset').innerHTML=project.assets.filter(a=>a.status==='ready').map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');$('analysis-asset').value=activeAsset||'';
   $('vocabulary').value=project.state.vocabulary||'';$('reference-script').value=project.state.reference_script||'';$('fps').value=project.state.fps||30;$('quality').value=project.state.quality||'standard';
   const length=editedLength();$('total-time').textContent=clock(length);$('export-duration').textContent=clock(length);$('timeline-end').textContent=clock(length);$('timeline-mid').textContent=clock(length/2);$('clip-count').textContent=`${project.state.clips.length}개 구간`;
-  $('timeline-track').innerHTML=project.state.clips.map((c,i)=>`<button class="timeline-clip ${i===selected?'active':''} ${typeof editMulti!=='undefined'&&editMulti.has(i)?'multi':''}" draggable="false" data-clip="${i}"  title="${esc(c.label)} · ${clock(c.start)}–${clock(c.end)}"><i class="trim trim-l" data-trim="l"></i><span class="clip-head"><b class="clip-no">${i+1}</b><span class="clip-name">${esc(c.label||'유지 구간')}</span> <small>${(c.end-c.start).toFixed(1)}초</small></span><i class="trim trim-r" data-trim="r"></i></button>`).join('')||'<span class="muted">유지 구간을 추가하면 편집 타임라인이 생겨요.</span>';
+  $('timeline-track').innerHTML=project.state.clips.map((c,i)=>`<button class="timeline-clip ${i===selected?'active':''} ${typeof editMulti!=='undefined'&&editMulti.has(i)?'multi':''}" draggable="false" data-clip="${i}"  title="${esc(c.label)} · ${clock(c.start)}–${clock(c.end)}"><i class="trim trim-l" data-trim="l"></i><span class="clip-head"><b class="clip-no">${i+1}</b><span class="clip-name">${c.mute?'🔇 ':''}${esc(c.label||'유지 구간')}</span> <small>${clipLen(c).toFixed(1)}초${clipSpeed(c)!==1?' · '+(+clipSpeed(c).toFixed(2))+'×':''}</small></span><i class="trim trim-r" data-trim="r"></i></button>`).join('')||'<span class="muted">유지 구간을 추가하면 편집 타임라인이 생겨요.</span>';
   $('undo').disabled=!history.length;$('redo').disabled=!future.length;drawClip();drawAnalysis();drawCaptions();drawPlanning();waveform();
   drawQuick();drawScript();if(typeof drawGuided==='function')drawGuided();if(typeof drawStoryboard==='function')drawStoryboard();
   if(!currentSource && clip())selectClip(selected,false);
@@ -93,7 +96,7 @@ setInterval(checkPreviews,3000);
 function setSource(url,time=0,play=false){url=playUrl(url);const player=$('player');contextEnd=null;$('video-empty').classList.add('hidden');$('video-warning').classList.add('hidden');pendingSeek={time,play};if(currentSource!==url){player.pause();currentSource=url;player.src=url;}else if(player.readyState>=1){player.currentTime=time;pendingSeek=null;if(play)player.play().catch(()=>{});}applyFrame();}
 bind('player','loadedmetadata',()=>{if(pendingSeek){const{time,play}=pendingSeek;pendingSeek=null;$('player').currentTime=time;if(play)$('player').play().catch(()=>{});}});
 function selectClip(index,play=false){if(!project.state.clips[index])return;const prevAsset=activeAsset;selected=index;activeAsset=clip().asset_id;scenePreviewEnd=null;rendered=null;mode='edited';$('edited-view').classList.add('active');$('source-view').classList.remove('active');$('preview-label').textContent='원본 기반 구간 미리보기 · HDR 색은 렌더로 확인';setSource('/api/assets/'+activeAsset+'/video',clip().start,play);drawClip();if(!play||prevAsset!==activeAsset){drawAnalysis();waveform();}document.querySelectorAll('[data-clip]').forEach(b=>b.classList.toggle('active',+b.dataset.clip===index));}
-function seekEdited(time,play=false){if(rendered){$('player').currentTime=time;if(play)$('player').play();return;}let offset=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],length=c.end-c.start;if(time<offset+length||i===project.state.clips.length-1){selectClip(i,false);setSource('/api/assets/'+c.asset_id+'/video',c.start+Math.min(length,Math.max(0,time-offset)),play);break;}offset+=length;}}
+function seekEdited(time,play=false){if(rendered){$('player').currentTime=time;if(play)$('player').play();return;}let offset=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],length=clipLen(c);if(time<offset+length||i===project.state.clips.length-1){selectClip(i,false);setSource('/api/assets/'+c.asset_id+'/video',c.start+Math.min(length,Math.max(0,time-offset))*clipSpeed(c),play);break;}offset+=length;}}
 function seekSource(time,end=null){if(!asset()||asset().status!=='ready')return;rendered=null;mode='source';$('source-view').classList.add('active');$('edited-view').classList.remove('active');setSource('/api/assets/'+activeAsset+'/video',time,true);contextEnd=end;$('preview-label').textContent='원본 시간 기준 미리보기';}
 function clipBoundary(ended=false){const player=$('player');if(rendered||mode!=='edited'||!clip()||player.seeking||pendingSeek)return;if(ended||player.currentTime>=clip().end-.02){if((ended||!player.paused)&&selected<project.state.clips.length-1)selectClip(selected+1,true);else player.pause();}}
 bind('player','ended',()=>clipBoundary(true));
@@ -131,7 +134,7 @@ action('add-clip',()=>{const a=asset();if(!a||a.status!=='ready')throw Error('�
 action('clip-save',()=>{const i=selected,label=$('clip-label').value,start=+$('clip-start').value,end=+$('clip-end').value;return mutate(s=>Object.assign(s.clips[i],{label,start,end}));});action('clip-delete',()=>{const i=selected;return mutate(s=>s.clips.splice(i,1));});
 action('clip-duplicate',()=>{const i=selected;return mutate(s=>s.clips.splice(i+1,0,{...clone(s.clips[i]),id:uuid()}));});
 action('clip-split',()=>{const c=clip();if(!c)throw Error('유지 구간을 선택해 주세요.');const value=prompt('원본 기준 분리할 시간(초)',seconds(mode==='edited'&&$('player').currentTime>c.start&&$('player').currentTime<c.end?$('player').currentTime:(c.start+c.end)/2));if(value===null)return;const time=+value;if(!(time>c.start&&time<c.end))throw Error('구간 안의 시간을 입력해 주세요.');const i=selected;return mutate(s=>{const old=s.clips[i];s.clips.splice(i,1,{...old,end:time},{...clone(old),id:uuid(),start:time});});});
-action('clip-merge',()=>{const i=selected;return mutate(s=>{const a=s.clips[i],b=s.clips[i+1];if(!b||a.asset_id!==b.asset_id||Math.abs(a.end-b.start)>.001)throw Error('같은 원본의 연속된 구간만 합칠 수 있어요.');a.end=b.end;s.clips.splice(i+1,1);});});
+action('clip-merge',()=>{const i=selected;return mutate(s=>{const a=s.clips[i],b=s.clips[i+1];if(!b||a.asset_id!==b.asset_id||Math.abs(a.end-b.start)>.001||clipSpeed(a)!==clipSpeed(b)||!!a.mute!==!!b.mute)throw Error('같은 원본의 연속된 구간(속도·소리 설정이 같은 것)만 합칠 수 있어요.');a.end=b.end;s.clips.splice(i+1,1);});});
 for(const [id,delta]of [['clip-left',-1],['clip-right',1]])action(id,()=>{const i=selected,n=i+delta;if(n<0||n>=project.state.clips.length)return;selected=n;return mutate(s=>[s.clips[i],s.clips[n]]=[s.clips[n],s.clips[i]]);});
 action('undo',async()=>{if(!history.length)return;const state=history.pop();future.push(clone(project.state));await mutate(s=>Object.assign(s,state),false);});action('redo',async()=>{if(!future.length)return;const state=future.pop();history.push(clone(project.state));await mutate(s=>Object.assign(s,state),false);});
 function frameValues(){return{mode:$('frame-mode').value,x:+$('frame-x').value,y:+$('frame-y').value,zoom:+$('frame-zoom').value};}
@@ -358,9 +361,18 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
 // 레이어 미리보기: 편집본 재생 중 그 시간에 걸린 맨 위 영상 레이어를 화면 위에 겹쳐 보여준다(소리는 기본 줄 그대로).
 (function(){
   const lv=$('layer-video');if(!lv)return;let raf=null;
-  function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
+  const la=new Audio();la.preload='auto';
+  const at=(l,t)=>{const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;};
+  function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>b.track-a.track)[0]||null;}
+  function syncAudio(t,player){const l=(project&&!rendered&&mode==='edited')?currentAudio(t):null;
+    const ed=!!(project&&!rendered&&mode==='edited');player.muted=ed&&!!clip()?.mute;const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
+    if(!l){if(!la.paused)la.pause();return;}const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
+    if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=Math.min(1,l.volume??1);
+    if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;
+    if(player.paused){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});}
+  function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false||l.audio_only)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
     return ls.sort((a,b)=>b.track-a.track)[0]||null;}
-  function sync(){const player=$('player');if(!project||rendered||mode!=='edited'){lv.style.display='none';lv.pause();return;}
+  function sync(){const player=$('player');syncAudio(project?editedPosition():0,player);if(!project||rendered||mode!=='edited'){lv.style.display='none';lv.pause();return;}
     const t=editedPosition(),l=current(t);if(!l){lv.style.display='none';if(!lv.paused)lv.pause();return;}
     const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
     if(lv.dataset.src!==url){lv.dataset.src=url;lv.src=url;}

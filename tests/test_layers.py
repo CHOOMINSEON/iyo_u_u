@@ -52,3 +52,28 @@ def test_slow_layer_is_trimmed_in_source_time():
 def test_atempo_chain_splits_slow_speeds():
     from studio.media import atempo_chain
     assert atempo_chain(.25) == 'atempo=0.5,atempo=0.500000'
+
+
+def test_audio_extract_fields_are_validated():
+    s = state(audio_only=True)
+    s['clips'][0]['mute'] = True
+    out = timeline.validate_state(s, ASSETS)
+    assert out['clips'][0]['mute'] is True and out['layers'][0]['audio_only'] is True
+    with pytest.raises(ValueError):
+        timeline.validate_state(state(audio_only=True, mute=True), ASSETS)
+    bad = state()
+    bad['clips'][0]['mute'] = 'yes'
+    with pytest.raises(ValueError):
+        timeline.validate_state(bad, ASSETS)
+
+
+def test_main_clip_speed_changes_length_and_is_validated():
+    s = state()
+    s['clips'][0]['speed'] = .5
+    out = timeline.validate_state(s, ASSETS)
+    c = out['clips'][0]
+    assert timeline.clip_length(c) == pytest.approx((c['end'] - c['start']) * 2)
+    assert timeline.duration(out['clips']) == pytest.approx(sum(timeline.clip_length(x) for x in out['clips']))
+    s['clips'][0]['speed'] = 9
+    with pytest.raises(ValueError):
+        timeline.validate_state(s, ASSETS)
