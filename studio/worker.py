@@ -133,7 +133,21 @@ def ingest(ident, payload):
         row = conn.execute('SELECT state,revision FROM projects WHERE id=?', (asset['project_id'],)).fetchone()
         state = json.loads(row['state'])
         # Ingest completion is a versioned edit, never an overwrite of newer user state.
-        if metadata['has_video']:
+        pending = state.get('pending_import')
+        if pending:
+            # 불러온 편집 목록: 원본 검사가 모두 끝나면 그 컷·레이어로 타임라인을 채운다(원본별 기본 구간은 넣지 않음).
+            rows = conn.execute('SELECT * FROM assets WHERE project_id=?', (asset['project_id'],)).fetchall()
+            assets = {r['id']: {**dict(r), 'metadata': json.loads(r['metadata'])} for r in rows}
+            if all(assets.get(a, {}).get('status') == 'ready' for a in pending['assets'].values()):
+                try:
+                    state = timeline.build_import(pending, state, assets)
+                except ValueError as exc:
+                    state.pop('pending_import', None)
+                    state['import_error'] = str(exc)
+            elif any(assets.get(a, {}).get('status') == 'invalid' for a in pending['assets'].values()):
+                state.pop('pending_import', None)
+                state['import_error'] = '연결한 원본 중 열 수 없는 파일이 있어 편집 목록을 적용하지 못했어요.'
+        elif metadata['has_video']:
             state['clips'].append({'id': db.uid(), 'asset_id': asset['id'], 'start': 0,
                                'end': math.floor(metadata['duration'] * state.get('fps', 30)) / state.get('fps', 30), 'label': Path(asset['name']).stem,
                                'frame': {'mode': 'fit', 'x': .5, 'y': .5, 'zoom': 1}})

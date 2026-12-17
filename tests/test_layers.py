@@ -33,3 +33,22 @@ def test_render_signature_changes_with_layers():
     a = {'clips': [], 'layers': []}
     b = {'clips': [], 'layers': [{'id': 'x'}]}
     assert timeline.render_signature(a) != timeline.render_signature(b)
+
+
+def test_layer_speed_is_validated_and_stretches_length():
+    s = timeline.validate_state(state(speed=.5), ASSETS)
+    assert timeline.layer_length(s['layers'][0]) == pytest.approx(6)     # 원본 3초 ÷ 0.5배 = 6초
+    for bad in [.1, 5, 'x']:
+        with pytest.raises(ValueError):
+            timeline.validate_state(state(speed=bad), ASSETS)
+
+
+def test_slow_layer_is_trimmed_in_source_time():
+    s = {'layers': [{'id': 'a', 'track': 1, 'asset_id': 'v', 'start': 1, 'end': 4, 'at': 2, 'speed': .5}]}
+    out = timeline.layers_in(s, 4, 6)          # 편집본 2~8초에 걸린 슬로우 레이어의 4~6초 부분
+    assert out[0]['at'] == 0 and out[0]['start'] == pytest.approx(2) and out[0]['end'] == pytest.approx(3)
+
+
+def test_atempo_chain_splits_slow_speeds():
+    from studio.media import atempo_chain
+    assert atempo_chain(.25) == 'atempo=0.5,atempo=0.500000'

@@ -99,7 +99,7 @@ action('guided-play',()=>{
  if(video&&r.render_signature===project.render_signature){rendered=latestGuided.id;mode='edited';setSource('/api/exports/'+rendered+'/'+encodeURIComponent(video.name)+'?inline=true',0,true);$('preview-label').textContent='지침 자동 편집 추천본 · 미리보기 화질';}
 });
 action('guided-download',async()=>{
- requireProject();await saveQueue;
+ requireProject();await window.prepareCaptionsForExport?.();await saveQueue;
  if(latestExport?.status==='completed'&&latestExport.result.render_signature===project.render_signature){await saveFinalVideo(latestExport);return;}
  const response=await api('/projects/'+project.id+'/render',{method:'POST',body:JSON.stringify({revision:project.revision,mode:'full',preview:false,filename:'최종_편집본'})});
  finalDownloading=response.job_id;drawGuided();await poll();toast('최종 MP4를 만들고 있습니다. 완료되면 다운로드를 시작합니다.');

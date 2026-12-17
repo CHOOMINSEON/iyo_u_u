@@ -168,6 +168,9 @@ def atempo_chain(speed):
     while rest > 2.0:
         parts.append('atempo=2.0')
         rest /= 2.0
+    while rest < 0.5:
+        parts.append('atempo=0.5')
+        rest /= 0.5
     parts.append(f'atempo={rest:.6f}')
     return ','.join(parts)
 
@@ -201,22 +204,24 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
         audio.append('[0:a]')
     for layer in layers:
         meta = layer['metadata']
-        length = min(layer['end'] - layer['start'], total - layer['at'])
+        speed = float(layer.get('speed', 1) or 1)
+        length = min((layer['end'] - layer['start']) / speed, total - layer['at'])   # 편집본 위 길이
         if length <= 1 / fps:
             continue
         index += 1
-        args += ['-ss', f"{layer['start']:.3f}", '-t', f'{length:.3f}', '-i', str(layer['source'])]
+        args += ['-ss', f"{layer['start']:.3f}", '-t', f'{length * speed:.3f}', '-i', str(layer['source'])]
         at = layer['at']
         if meta.get('has_video', True):
             frame = dict(layer.get('frame') or {})
             if frame.get('mode') == 'blur':
                 frame['mode'] = 'fit'
-            graph.append(f'[{index}:v]{frame_filter(meta, frame, width, height, fps)},setpts=PTS-STARTPTS+{at:.3f}/TB[lv{index}]')
+            graph.append(f'[{index}:v]{frame_filter(meta, frame, width, height, fps)},setpts=(PTS-STARTPTS)/{speed:.6f}+{at:.3f}/TB[lv{index}]')
             graph.append(f"{video}[lv{index}]overlay=eof_action=pass:enable='between(t,{at:.3f},{at + length:.3f})'[v{index}]")
             video = f'[v{index}]'
         if meta.get('has_audio') and not layer.get('mute'):
             delay = int(round(at * 1000))
-            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS,adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
+            tempo = (',' + atempo_chain(speed)) if speed != 1 else ''
+            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
             audio.append(f'[la{index}]')
     if not index:
         return info

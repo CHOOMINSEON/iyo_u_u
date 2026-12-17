@@ -152,7 +152,8 @@ const tip=document.createElement('div');tip.className='trim-tip hidden';content.
 window.trimTip=(x,text)=>{if(x===null){tip.classList.add('hidden');return;}tip.style.left=x+'px';tip.style.top=(wrap.scrollTop+26)+'px';tip.textContent=text;tip.classList.remove('hidden');};
 let zoom=1;try{zoom=Math.max(1,+localStorage.getItem('studio-zoom')||1);}catch{}
 const layers=()=>project?.state.layers||[];
-const layerLen=l=>l.end-l.start;
+const layerSpeed=l=>l.speed||1;
+const layerLen=l=>(l.end-l.start)/layerSpeed(l);
 function total(){let t=editedLength();for(const l of layers())t=Math.max(t,l.at+layerLen(l));return Math.max(t,1);}
 function pps(){return Math.max(.0001,(wrap.clientWidth-30)/total())*zoom;}
 const timeAt=clientX=>Math.max(0,(clientX-content.getBoundingClientRect().left)/pps());
@@ -194,7 +195,7 @@ function renderLayers(){
     html+=`<div class="tl-row layer-row" data-track="${k}"><canvas class="row-canvas"></canvas><span class="row-no">${k+1}</span>`;
     for(const l of layers().filter(x=>x.track===k)){
       const a=project.assets.find(x=>x.id===l.asset_id),audio=a?.metadata?.has_video===false;
-      html+=`<div class="layer-clip ${audio?'audio':''} ${l.id===selectedLayer?'active':''} ${layerSel.has(l.id)?'multi':''}" data-layer="${l.id}" title="${esc(l.label||a?.name||'')}"><i class="trim trim-l" data-ltrim="l"></i><span class="clip-head">${audio?'♪ ':''}${esc(l.label||a?.name||'레이어')}</span><i class="trim trim-r" data-ltrim="r"></i></div>`;
+      html+=`<div class="layer-clip ${audio?'audio':''} ${l.id===selectedLayer?'active':''} ${layerSel.has(l.id)?'multi':''}" data-layer="${l.id}" title="${esc(l.label||a?.name||'')}"><i class="trim trim-l" data-ltrim="l"></i><span class="clip-head">${audio?'♪ ':''}${esc(l.label||a?.name||'레이어')}${(l.speed||1)!==1?`<span class="speed-tag">${l.speed}×</span>`:''}</span><i class="trim trim-r" data-ltrim="r"></i></div>`;
     }
     html+='</div>';
   }
@@ -210,6 +211,7 @@ function layout(){
   drawRuler();drawPlayhead();requestAnimationFrame(paint);
 }
 window.layoutTimeline=layout;
+window.selectedLayerId=()=>selectedLayer;
 // 눈금자(보이는 범위만)
 function drawRuler(){
   if(!project)return;const p=pps(),steps=[.1,.2,.5,1,2,5,10,15,30,60,120,300,600,1200];const step=steps.find(s=>s*p>=80)||1800;
@@ -321,10 +323,11 @@ layerBox.addEventListener('pointerdown',e=>{
 });
 window.addEventListener('pointermove',e=>{
   if(ltrim){const t=ltrim,p=pps(),dt=(e.clientX-t.x)/p,a=project.assets.find(x=>x.id===t.l.asset_id),max=a?.metadata.duration??Infinity;
-    if(t.side==='l'){const s=snap(Math.min(Math.max(0,t.l.start+dt,t.l.start-t.l.at),t.l.end-frame()));t.v={start:s,at:snap(t.l.at+s-t.l.start)};}
-    else t.v={end:snap(Math.max(Math.min(max,t.l.end+dt),t.l.start+frame()))};
-    const n={...t.l,...t.v};t.el.style.left=n.at*p+'px';t.el.style.width=Math.max(3,(n.end-n.start)*p-2)+'px';t.el.classList.add('trimming');
-    window.trimTip((t.side==='l'?n.at:n.at+n.end-n.start)*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${(n.end-n.start).toFixed(2)}초`);requestAnimationFrame(paint);return;}
+    const sp=layerSpeed(t.l),ds=dt*sp;
+    if(t.side==='l'){const s=snap(Math.min(Math.max(0,t.l.start+ds,t.l.start-t.l.at*sp),t.l.end-frame()));t.v={start:s,at:snap(t.l.at+(s-t.l.start)/sp)};}
+    else t.v={end:snap(Math.max(Math.min(max,t.l.end+ds),t.l.start+frame()))};
+    const n={...t.l,...t.v};t.el.style.left=n.at*p+'px';t.el.style.width=Math.max(3,layerLen(n)*p-2)+'px';t.el.classList.add('trimming');
+    window.trimTip((t.side==='l'?n.at:n.at+layerLen(n))*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${layerLen(n).toFixed(2)}초${sp!==1?' ('+sp+'배속)':''}`);requestAnimationFrame(paint);return;}
   if(!lpress)return;const dx=e.clientX-lpress.x,dy=e.clientY-lpress.y;
   if(!lpress.moved){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;lpress.moved=true;hideCut();lpress.el.classList.add('moving');document.body.classList.add('clip-moving');}
   const at=snap(Math.max(0,lpress.l.at+dx/pps()));lpress.at=at;lpress.el.style.left=at*pps()+'px';
@@ -346,9 +349,9 @@ window.addEventListener('pointerup',e=>{
   mutate(s=>{const l=s.layers.find(x=>x.id===p.id);if(l){l.at=p.at??l.at;l.track=track;}}).catch(error=>{toast(error.message);layout();});
 });
 function layerClick(l,e){
-  const t=timeAt(e.clientX),src=snap(l.start+(t-l.at));
+  const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
-    return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:snap(old.at+src-old.start)};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
+    return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:snap(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
   editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();seekTo(t);draw();
 }
 function removeLayer(){if(!selectedLayer)throw Error('삭제할 레이어를 선택해 주세요.');const id=selectedLayer;selectedLayer=null;focusLayer=false;return mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);});}
@@ -455,4 +458,17 @@ for(const id of drafts){const el=$(id);if(!el)continue;
 let restored=null;
 setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   for(const id of drafts){const el=$(id);if(!el)continue;try{const v=localStorage.getItem(key(id));if(v!==null&&v!==el.value&&!el.matches(':focus'))el.value=v;}catch{}}},700);
+})();
+
+// 선택한 레이어의 재생 속도(슬로우·빠르게). 기본 줄 소리와 별개로 화면만 느리거나 빠르게 보여요.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 레이어 재생 속도 (1 미만 = 슬로우)';
+  box.innerHTML='레이어 속도<select id="layer-speed" disabled>'+[.25,.33,.5,.56,.67,.75,1,1.25,1.5,2,3,4].map(v=>`<option value="${v}">${v}×</option>`).join('')+'</select>';
+  row.appendChild(box);const sel=box.querySelector('select');
+  function refresh(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);sel.disabled=!l;if(l){const v=l.speed||1;if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${v}×</option>`);sel.value=String(v);}}
+  sel.addEventListener('change',()=>{const id=window.selectedLayerId?.(),v=+sel.value;if(!id)return;
+    mutate(s=>{const l=(s.layers||[]).find(x=>x.id===id);if(!l)return;if(v===1)delete l.speed;else l.speed=v;}).catch(error=>toast(error.message));});
+  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));
 })();

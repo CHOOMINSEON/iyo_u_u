@@ -12,6 +12,17 @@ def finite(value):
 
 
 MAX_LAYER_TRACKS = 5   # 기본 줄 1개 + 레이어 5줄 = 6줄
+LAYER_SPEED = (.25, 4)  # 레이어 재생 속도(1 미만 = 슬로우)
+
+
+def layer_speed(layer):
+    value = layer.get('speed', 1)
+    return float(value) if finite(value) and value > 0 else 1.
+
+
+def layer_length(layer):
+    """편집본에서 레이어가 차지하는 길이(원본 구간 ÷ 속도)."""
+    return (layer['end'] - layer['start']) / layer_speed(layer)
 
 
 def validate_state(state, assets):
@@ -79,6 +90,9 @@ def validate_state(state, assets):
         layer['at'] = round(at * fps) / fps
         if layer['end'] <= layer['start']:
             raise ValueError('레이어 구간은 출력 프레임 하나 이상이어야 합니다.')
+        speed = layer.get('speed', 1)
+        if not finite(speed) or not LAYER_SPEED[0] <= speed <= LAYER_SPEED[1]:
+            raise ValueError('레이어 속도는 0.25~4배 사이로 설정해 주세요.')
         volume = layer.get('volume', 1)
         if not finite(volume) or not 0 <= volume <= 2:
             raise ValueError('레이어 소리 크기는 0~2 사이로 설정해 주세요.')
@@ -560,11 +574,75 @@ def layers_in(state, start, end):
     """[start, end) 편집본 구간에 걸치는 레이어를 그 구간 기준 시간으로 바꿔 돌려준다(아래 줄부터)."""
     out = []
     for layer in sorted(state.get('layers', []), key=lambda l: l['track']):
-        length = layer['end'] - layer['start']
+        length, speed = layer_length(layer), layer_speed(layer)
         a, b = layer['at'], layer['at'] + length
         if b <= start or a >= end:
             continue
         cut_head = max(0., start - a)
-        out.append({**layer, 'start': layer['start'] + cut_head, 'at': max(a, start) - start,
-                    'end': layer['start'] + min(length, end - a)})
+        out.append({**layer, 'start': layer['start'] + cut_head * speed, 'at': max(a, start) - start,
+                    'end': layer['start'] + min(length, end - a) * speed})
     return out
+
+
+IMPORT_FORMAT = 'iyoring-timeline'
+
+
+def parse_import(body):
+    """편집 목록(JSON) 형식을 검사한다. 시간은 모두 초. clips=기본 줄(순서대로), layers=위 줄(at=편집본 시간)."""
+    if not isinstance(body, dict) or body.get('format') != IMPORT_FORMAT or body.get('version') != 1:
+        raise ValueError(f"편집 목록 형식이 아니에요. format '{IMPORT_FORMAT}', version 1 이어야 해요.")
+    files = body.get('files')
+    if not isinstance(files, list) or not 1 <= len(files) <= 50:
+        raise ValueError('원본 파일(files)은 1~50개여야 해요.')
+    keys = set()
+    for f in files:
+        if not isinstance(f, dict) or not isinstance(f.get('key'), str) or not isinstance(f.get('path'), str) or f['key'] in keys:
+            raise ValueError('files의 각 항목에는 서로 다른 key와 path가 있어야 해요.')
+        keys.add(f['key'])
+    def items(name, limit, fields):
+        value = body.get(name, [])
+        if not isinstance(value, list) or len(value) > limit:
+            raise ValueError(f'{name}는 최대 {limit}개까지예요.')
+        out = []
+        for item in value:
+            if not isinstance(item, dict) or item.get('file') not in keys:
+                raise ValueError(f'{name}의 file은 files의 key 중 하나여야 해요.')
+            for key in fields:
+                if not finite(item.get(key)):
+                    raise ValueError(f'{name}의 {key} 값이 숫자가 아니에요.')
+            if item['start'] < 0 or item['end'] <= item['start']:
+                raise ValueError(f'{name}의 start·end를 확인해 주세요.')
+            out.append(item)
+        return out
+    clips = items('clips', 3000, ['start', 'end'])
+    layers = items('layers', 500, ['start', 'end', 'at'])
+    if not clips:
+        raise ValueError('기본 줄 컷(clips)이 하나 이상 있어야 해요.')
+    fps = body.get('fps', 30)
+    speed = body.get('speed', 1)
+    if fps not in [30, 60] or not finite(speed) or not 1 <= speed <= 2:
+        raise ValueError('fps는 30/60, speed는 1~2 사이여야 해요.')
+    name = str(body.get('name') or '불러온 편집')[:120]
+    return {'name': name, 'files': files, 'clips': clips, 'layers': layers, 'fps': fps, 'speed': speed}
+
+
+def build_import(pending, state, assets):
+    """원본 검사가 끝난 뒤 불러온 편집 목록을 실제 타임라인 구간으로 바꾼다(검사는 validate_state)."""
+    import uuid
+    ids = pending['assets']
+    frame = {'mode': 'fill', 'x': .5, 'y': .5, 'zoom': 1}
+    clips = [{'id': uuid.uuid4().hex, 'asset_id': ids[c['file']], 'start': c['start'], 'end': c['end'],
+              'label': str(c.get('label') or '')[:80], 'frame': dict(c.get('frame') or frame)} for c in pending['clips']]
+    layers = []
+    for l in pending['layers']:
+        item = {'id': uuid.uuid4().hex, 'asset_id': ids[l['file']], 'start': l['start'], 'end': l['end'], 'at': l['at'],
+                'track': int(l.get('track', 1)), 'label': str(l.get('label') or '')[:80], 'frame': dict(l.get('frame') or frame),
+                'mute': bool(l.get('mute', True))}
+        if l.get('speed', 1) != 1:
+            item['speed'] = l['speed']
+        if 'volume' in l:
+            item['volume'] = l['volume']
+        layers.append(item)
+    new = {**state, 'clips': clips, 'layers': layers}
+    new.pop('pending_import', None)
+    return validate_state(new, assets)

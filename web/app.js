@@ -44,6 +44,8 @@ function mutate(fn, track=true){
 }
 function draw(){
   if(!project)return;
+  {const st=$('import-status'),pend=project.state.pending_import,err=project.state.import_error;
+   if(st){st.classList.toggle('hidden',!pend&&!err);st.textContent=pend?'편집 목록 적용 대기 중 · 원본 검사가 끝나면 컷·레이어가 채워져요.':err?'편집 목록 적용 실패: '+err:'';}}
   selected=Math.max(0,Math.min(selected,project.state.clips.length-1));
   if(!project.assets.some(a=>a.id===activeAsset))activeAsset=project.assets[0]?.id;
   $('project-name').value=project.name;$('workspace-name').textContent=project.name;
@@ -55,7 +57,6 @@ function draw(){
   $('timeline-track').innerHTML=project.state.clips.map((c,i)=>`<button class="timeline-clip ${i===selected?'active':''} ${typeof editMulti!=='undefined'&&editMulti.has(i)?'multi':''}" draggable="false" data-clip="${i}"  title="${esc(c.label)} · ${clock(c.start)}–${clock(c.end)}"><i class="trim trim-l" data-trim="l"></i><span class="clip-head"><b class="clip-no">${i+1}</b><span class="clip-name">${esc(c.label||'유지 구간')}</span> <small>${(c.end-c.start).toFixed(1)}초</small></span><i class="trim trim-r" data-trim="r"></i></button>`).join('')||'<span class="muted">유지 구간을 추가하면 편집 타임라인이 생겨요.</span>';
   $('undo').disabled=!history.length;$('redo').disabled=!future.length;drawClip();drawAnalysis();drawCaptions();drawPlanning();waveform();
   drawQuick();drawScript();if(typeof drawGuided==='function')drawGuided();if(typeof drawStoryboard==='function')drawStoryboard();
-  $('srt-download').href=project?`/api/projects/${project.id}/captions.srt`:'#';
   if(!currentSource && clip())selectClip(selected,false);
 }
 function drawClip(){const c=clip();$('clip-editor').classList.toggle('hidden',!c);if(!c)return;$('clip-label').value=c.label||'';$('clip-start').value=seconds(c.start);$('clip-end').value=seconds(c.end);$('protect-start').value=seconds(c.start);$('protect-end').value=seconds(c.end);const frame=c.frame||{};$('frame-mode').value=frame.mode||'fit';$('frame-x').value=frame.x??.5;$('frame-y').value=frame.y??.5;$('frame-zoom').value=frame.zoom??1;$('zoom-value').textContent=(frame.zoom||1)+'×';applyFrame();}
@@ -100,6 +101,11 @@ bind('player','timeupdate',()=>{const player=$('player');if(contextEnd!==null&&p
 bind('player','play',()=>{$('play').textContent='Ⅱ';const bg=$('background-video');if(bg.style.display!=='block')return;bg.currentTime=$('player').currentTime;bg.play().catch(()=>{});});bind('player','pause',()=>{$('play').textContent='▶';$('background-video').pause();});bind('player','error',()=>{$('video-warning').classList.remove('hidden');$('video-warning').textContent='이 브라우저에서 원본 코덱을 재생하지 못합니다. 렌더 미리보기를 만들면 H.264로 확인할 수 있어요.';});
 action('play',()=>{if(!$('player').src)throw Error('원본을 먼저 올려주세요.');$('player').paused?$('player').play():$('player').pause();});bind('scrub','input',()=>mode==='source'?$('player').currentTime=+$('scrub').value:seekEdited(+$('scrub').value));action('edited-view',()=>selectClip(selected));action('source-view',()=>seekSource(clip()?.start||0));
 document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===button));document.querySelectorAll('.tab-content').forEach(p=>p.classList.toggle('hidden',p.id!=='tab-'+button.dataset.tab));}));
+action('import-timeline',()=>$('import-file').click());
+bind('import-file','change',async()=>{const f=$('import-file').files[0];$('import-file').value='';if(!f)return;
+  try{let body;try{body=JSON.parse(await f.text());}catch{throw Error('JSON 파일을 읽지 못했어요.');}
+    const p=await api('/projects/import-timeline',{method:'POST',body:JSON.stringify(body)});await loadProjects(p.id);
+    toast('편집 목록을 불러왔어요. 원본 검사가 끝나면 타임라인이 채워져요.');}catch(error){toast(error.message);}});
 action('new-project',async()=>{const name=prompt('프로젝트 이름','오늘의 신상 리뷰');if(!name?.trim())return;const p=await api('/projects',{method:'POST',body:JSON.stringify({name:name.trim()})});await loadProjects(p.id);});bind('projects','change',()=>loadProject($('projects').value));action('rename',()=>{requireProject();return mutate(s=>{}).then(()=>toast('프로젝트 이름을 저장했어요.'));});
 action('delete-project',async()=>{requireProject();if(!confirm(`'${project.name}' 프로젝트를 삭제할까요?\n올린 영상 ${project.assets.length}개와 편집 내용, 만든 출력 파일이 모두 지워지고 되돌릴 수 없어요.`))return;
  await api('/projects/'+project.id,{method:'DELETE'});project=null;activeAsset=null;await loadProjects();if(!$('projects').value){location.reload();}toast('프로젝트를 삭제했어요.');});
@@ -140,8 +146,7 @@ if(b.dataset.captionInspect!==undefined){await saveQueue;const c=project.state.c
 if(b.dataset.captionSuggestion!==undefined){index=+b.closest('.caption-card').querySelector('[data-caption-text]').dataset.captionText;const c=project.state.captions.items[index],suggestion=captionFindings.get(c.id).suggestions[+b.dataset.captionSuggestion];return mutate(s=>{const value=s.captions.items[index];value.text=applySuggestion(value.text,suggestion);value.edited=true;value.review_token='';captionFindings.delete(value.id);});}
 if(b.dataset.captionApprove!==undefined){await saveQueue;const old=clone(project.state),c=project.state.captions.items[+b.dataset.captionApprove];project=await api('/projects/'+project.id+'/captions/review',{method:'POST',body:JSON.stringify({revision:project.revision,caption_ids:[c.id]})});remember(old);draw();return;}
 if(b.dataset.captionPlay!==undefined){seekEdited(Math.max(0,project.state.captions.items[+b.dataset.captionPlay].start-.6),true);return;}if(b.dataset.captionDelete!==undefined)return mutate(s=>s.captions.items.splice(+b.dataset.captionDelete,1));if(b.dataset.captionSplit!==undefined){index=+b.dataset.captionSplit;const text=project.state.captions.items[index].text;const value=prompt('두 자막 사이에 | 를 넣어 나눠 주세요',text);if(value===null)return;const parts=value.split('|');if(parts.length!==2||parts.some(p=>!p.trim()))throw Error('나눌 두 문구 사이에 | 하나를 넣어주세요.');return mutate(s=>{const c=s.captions.items[index],middle=(c.start+c.end)/2;s.captions.items.splice(index,1,{...c,end:middle,text:parts[0].trim(),edited:true,review:true},{...c,id:uuid(),start:middle,text:parts[1].trim(),edited:true,review:true});});}if(b.dataset.captionMerge!==undefined){index=+b.dataset.captionMerge;return mutate(s=>{const a=s.captions.items[index],next=s.captions.items[index+1];if(!next)throw Error('다음 자막이 없어요.');a.end=next.end;a.text+=' '+next.text;a.edited=true;a.review=true;s.captions.items.splice(index+1,1);});}});
-bind('srt-download','click',async e=>{e.preventDefault();requireProject();await saveQueue;if(!captionSynced()||project.state.captions.items.some(c=>c.text.trim()&&!c.reviewed))throw Error('자막 동기화와 원음 검수를 완료해 주세요.');await downloadSavedFile(`/api/projects/${project.id}/captions.srt`,'iyoring_review_roughcut.srt');});
-async function startRender(preview,forceFull=false){requireProject();if(!project.state.clips.length)throw Error('내보낼 유지 구간이 없어요.');const fps=+$('fps').value,quality=$('quality').value;if(project.state.fps!==fps||project.state.quality!==quality)await mutate(s=>{s.fps=fps;s.quality=quality;});await api('/projects/'+project.id+'/render',{method:'POST',body:JSON.stringify({revision:project.revision,mode:preview||forceFull?'full':$('export-mode').value,preview,filename:$('filename').value})});toast(preview?'렌더 미리보기를 만들고 있어요.':'원본으로 출력 작업을 시작했어요.');await poll();}
+async function startRender(preview,forceFull=false){requireProject();if(!project.state.clips.length)throw Error('내보낼 유지 구간이 없어요.');if(!preview)await window.prepareCaptionsForExport?.();const fps=+$('fps').value,quality=$('quality').value;if(project.state.fps!==fps||project.state.quality!==quality)await mutate(s=>{s.fps=fps;s.quality=quality;});await api('/projects/'+project.id+'/render',{method:'POST',body:JSON.stringify({revision:project.revision,mode:preview||forceFull?'full':$('export-mode').value,preview,filename:$('filename').value})});toast(preview?'렌더 미리보기를 만들고 있어요.':'원본으로 출력 작업을 시작했어요.');await poll();}
 action('render-preview',()=>startRender(true));action('export',()=>startRender(false));
 function drawQuick(){
   const ready=asset()?.status==='ready', busy=quickStarting||latestAuto&&['queued','running'].includes(latestAuto.status);
@@ -335,7 +340,7 @@ async function saveFinalVideo(job){
  const srt=job.result.files.find(x=>x.type==='subtitle'&&!x.name.includes('표기')&&!x.name.includes('전체연결용'));
  if(srt&&srt.size>10)setTimeout(()=>save(srt),900);else toast('자막이 아직 없어서 MP4만 받았어요.');
 }
-action('final-download',async()=>{requireProject();await saveQueue;if(latestExport?.status==='completed'&&latestExport.result.render_signature===project.render_signature){await saveFinalVideo(latestExport);return;}
+action('final-download',async()=>{requireProject();await window.prepareCaptionsForExport?.();await saveQueue;if(latestExport?.status==='completed'&&latestExport.result.render_signature===project.render_signature){await saveFinalVideo(latestExport);return;}
  const response=await api('/projects/'+project.id+'/render',{method:'POST',body:JSON.stringify({revision:project.revision,mode:'full',preview:false,filename:'최종_편집본'})});finalDownloading=response.job_id;drawScript();await poll();toast('최종 MP4를 만들고 있습니다. 완료되면 다운로드를 시작합니다.');});
 bind('script-report','click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.scenePreview){scenePreviewEnd=+b.dataset.sceneEnd;mode='source';setSource('/api/assets/'+b.dataset.scenePreview+'/video',+b.dataset.sceneStart,true);$('preview-label').textContent='검색 후보 원본 · '+clock(+b.dataset.sceneStart)+'–'+clock(scenePreviewEnd);}
@@ -349,3 +354,21 @@ bind('scene-product-list','click',async e=>{const b=e.target.closest('[data-scen
 action('approve-all-captions',async()=>{requireProject();await saveQueue;const items=(project.state.captions?.items||[]).filter(c=>c.text.trim()&&!c.reviewed);if(!items.length)return toast('검수할 자막이 없어요.');
  if(!confirm(`자막 ${items.length}개를 모두 검수 완료로 표시할까요?\n원음과 대조해 문구·시간을 확인한 뒤에만 눌러 주세요.`))return;
  const old=clone(project.state);project=await api('/projects/'+project.id+'/captions/review',{method:'POST',body:JSON.stringify({revision:project.revision,caption_ids:items.map(c=>c.id)})});remember(old);draw();toast('자막을 모두 검수 완료로 표시했어요.');});
+
+// 레이어 미리보기: 편집본 재생 중 그 시간에 걸린 맨 위 영상 레이어를 화면 위에 겹쳐 보여준다(소리는 기본 줄 그대로).
+(function(){
+  const lv=$('layer-video');if(!lv)return;let raf=null;
+  function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
+    return ls.sort((a,b)=>b.track-a.track)[0]||null;}
+  function sync(){const player=$('player');if(!project||rendered||mode!=='edited'){lv.style.display='none';lv.pause();return;}
+    const t=editedPosition(),l=current(t);if(!l){lv.style.display='none';if(!lv.paused)lv.pause();return;}
+    const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
+    if(lv.dataset.src!==url){lv.dataset.src=url;lv.src=url;}
+    const fr=l.frame||{};lv.style.objectFit=fr.mode==='fit'||fr.mode==='blur'?'contain':'cover';
+    lv.style.display='block';lv.playbackRate=sp;
+    if(lv.readyState>=1&&Math.abs(lv.currentTime-want)>(player.paused?.04:.25))lv.currentTime=want;
+    if(player.paused){if(!lv.paused)lv.pause();}else if(lv.paused)lv.play().catch(()=>{});}
+  function loop(){sync();raf=$('player').paused?null:requestAnimationFrame(loop);}
+  for(const ev of ['play','seeked','timeupdate','pause'])$('player').addEventListener(ev,()=>{if(!raf){raf=requestAnimationFrame(loop);}});
+  window.syncLayerPreview=sync;
+})();

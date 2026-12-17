@@ -469,13 +469,9 @@ def local_pick(request: Request):
     return {'paths': [line.strip() for line in done.stdout.decode('utf-8', 'replace').splitlines() if line.strip()]}
 
 
-@app.post('/api/projects/{ident}/local-files')
-def link_local_files(ident: str, body: LocalFiles, request: Request):
-    """업로드(복사) 없이 PC에 있는 원본 경로만 등록한다. 원본을 옮기거나 지우면 다시 연결해야 한다."""
-    desktop_only(request)
-    project(ident)
+def check_local_paths(paths):
     checked = []
-    for raw in body.paths:
+    for raw in paths:
         path = Path(raw.strip().strip('"'))
         if not path.is_absolute() or not path.is_file():
             raise HTTPException(422, f'파일을 찾을 수 없어요: {raw}')
@@ -485,7 +481,12 @@ def link_local_files(ident: str, body: LocalFiles, request: Request):
         if not 0 < size <= MAX_FILE_BYTES:
             raise HTTPException(422, f'{path.name}: 파일당 최대 10GB입니다.')
         checked.append((path.resolve(), size))
-    jobs = []
+    return checked
+
+
+def register_local_files(ident, checked):
+    """검사한 PC 경로를 원본으로 등록하고 검사 작업을 건다. 반환: [(asset_id, job_id)]"""
+    out = []
     for path, size in checked:
         asset_id, job_id = db.uid(), db.uid()
         (DATA / 'assets' / asset_id).mkdir()
@@ -496,8 +497,46 @@ def link_local_files(ident: str, body: LocalFiles, request: Request):
                          (asset_id, ident, path.name, size, 'checking', time.time()))
             conn.execute('INSERT INTO jobs (id,project_id,kind,status,payload,created,updated) VALUES (?,?,?,?,?,?,?)',
                          (job_id, ident, 'ingest', 'queued', json.dumps({'asset_id': asset_id}), time.time(), time.time()))
-        jobs.append(job_id)
-    return {'job_ids': jobs}
+        out.append((asset_id, job_id))
+    return out
+
+
+@app.post('/api/projects/{ident}/local-files')
+def link_local_files(ident: str, body: LocalFiles, request: Request):
+    """업로드(복사) 없이 PC에 있는 원본 경로만 등록한다. 원본을 옮기거나 지우면 다시 연결해야 한다."""
+    desktop_only(request)
+    project(ident)
+    return {'job_ids': [job for _, job in register_local_files(ident, check_local_paths(body.paths))]}
+
+
+@app.post('/api/projects/import-timeline')
+def import_timeline(body: dict, request: Request):
+    """다른 도구에서 만든 편집 목록(JSON)을 새 프로젝트로 불러온다.
+
+    원본은 PC 경로로 연결하고(복사하지 않음), 모든 원본 검사가 끝나면 작업기가 컷·레이어를 타임라인에 채운다.
+    형식은 docs/편집_가이드.md의 '편집 목록 불러오기'를 보세요.
+    """
+    desktop_only(request)
+    try:
+        plan = timeline.parse_import(body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    checked = check_local_paths([f['path'] for f in plan['files']])
+    ident = db.uid()
+    state = {'clips': [], 'protections': [], 'fps': plan['fps'], 'quality': 'standard', 'captions': {'items': []},
+             'vocabulary': '', 'reference_script': '', 'layers': [], 'speed': plan['speed']}
+    with db.connection() as conn:
+        conn.execute('INSERT INTO projects VALUES (?,?,?,?,?,?)',
+                     (ident, plan['name'], 1, json.dumps(state, ensure_ascii=False), time.time(), time.time()))
+    registered = register_local_files(ident, checked)
+    keys = {f['key']: asset for f, (asset, _) in zip(plan['files'], registered)}
+    with db.connection() as conn:
+        row = conn.execute('SELECT state FROM projects WHERE id=?', (ident,)).fetchone()
+        state = json.loads(row['state'])
+        state['pending_import'] = {'assets': keys, 'clips': plan['clips'], 'layers': plan['layers']}
+        conn.execute('UPDATE projects SET state=?,revision=revision+1,updated=? WHERE id=?',
+                     (json.dumps(state, ensure_ascii=False), time.time(), ident))
+    return project(ident)
 
 
 @app.post('/api/uploads/{ident}/complete')
