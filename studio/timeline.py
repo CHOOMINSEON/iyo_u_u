@@ -80,6 +80,8 @@ def validate_state(state, assets):
         volume = clip.get('volume', 1)
         if not finite(volume) or not 0 <= volume <= 2:
             raise ValueError('구간 소리 크기는 0~2 사이로 설정해 주세요.')
+        if not isinstance(clip.get('denoise', False), bool):
+            raise ValueError('노이즈 제거 값이 올바르지 않습니다.')
         frame = clip.get('frame', {})
         if frame.get('mode', 'fit') not in ['fit', 'fill', 'blur']:
             raise ValueError('지원하지 않는 화면 설정입니다.')
@@ -120,6 +122,8 @@ def validate_state(state, assets):
         volume = layer.get('volume', 1)
         if not finite(volume) or not 0 <= volume <= 2:
             raise ValueError('레이어 소리 크기는 0~2 사이로 설정해 주세요.')
+        if not isinstance(layer.get('denoise', False), bool):
+            raise ValueError('노이즈 제거 값이 올바르지 않습니다.')
         if (layer.get('frame') or {}).get('mode', 'fit') not in ['fit', 'fill', 'blur']:
             raise ValueError('지원하지 않는 화면 설정입니다.')
     for protection in state.get('protections', []):
@@ -668,6 +672,8 @@ def build_import(pending, state, assets):
             item['mute'] = True          # 화면만 쓰는 구간(대사는 소리 전용 레이어로)
         if 'volume' in c:
             item['volume'] = c['volume']  # 구간 소리 크기(1 = 원래 크기)
+        if c.get('denoise'):
+            item['denoise'] = True
         clips.append(item)
     layers = []
     for l in pending['layers']:
@@ -680,6 +686,8 @@ def build_import(pending, state, assets):
             item['speed'] = l['speed']
         if 'volume' in l:
             item['volume'] = l['volume']
+        if l.get('denoise'):
+            item['denoise'] = True
         layers.append(item)
     new = {**state, 'clips': clips, 'layers': layers}
     new.pop('pending_import', None)

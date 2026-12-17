@@ -226,7 +226,7 @@ function layout(){
     el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);});
   drawRuler();drawPlayhead();requestAnimationFrame(paint);
 }
-window.layoutTimeline=layout;
+window.layoutTimeline=layout;window.timelineKit={snap:v=>snap(v),layers:()=>layers(),total:()=>total(),addPending:p=>pending.push(p)};   // 블록 밖(녹음 등)에서 쓰는 도구
 window.selectedLayerId=()=>selectedLayer;
 // 눈금자(보이는 범위만)
 function drawRuler(){
@@ -421,7 +421,8 @@ function resolvePending(){
       s.clips=s.clips.filter(c=>!(c.asset_id===a.id&&c.start===0));        // 올리면서 기본 줄 끝에 자동으로 붙은 것은 치운다
       const key=p.track+':'+p.at,at=cursor[key]??p.at;cursor[key]=at+dur;
       const k=freeTrack(p.track,at,dur,null,s.layers)??Math.min(MAX_LAYERS,p.track);
-      s.layers.push({id:uuid(),track:k,asset_id:a.id,start:0,end:dur,at,label:a.name.replace(/\.[^.]+$/,''),frame:{mode:'fit',x:.5,y:.5,zoom:1}});}
+      const lead=Math.min(p.lead||0,Math.max(0,dur-1/(s.fps||30)));   // 녹음: 재생이 시작되기 전 앞부분은 잘라 낸다
+      s.layers.push({id:uuid(),track:k,asset_id:a.id,start:snap(lead),end:dur,at,label:p.label||a.name.replace(/\.[^.]+$/,''),frame:{mode:'fit',x:.5,y:.5,zoom:1}});}
   }).catch(error=>toast(error.message)).finally(()=>{resolving=false;});
 }
 
@@ -572,4 +573,80 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   btn.addEventListener('click',()=>{localStorage.setItem('studio-link',window.linkOn()?'0':'1');refresh();
     toast(window.linkOn()?'연결을 켰어요. 기본 줄을 자르면 그 위 소리도 같이 잘려요.':'연결을 껐어요. 소리·레이어는 시간 위치 그대로 있어요.');});
   refresh();
+})();
+
+// 녹음(캡컷 녹음처럼): 🎙 누르면 3·2·1 뒤 재생 위치부터 편집본을 재생하면서 마이크를 녹음한다.
+// 다시 누르거나(■) Space·Esc를 누르거나 편집본 끝에 닿으면 멈추고, 녹음한 소리를 시작한 자리의 빈 소리 줄에 깐다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-record';btn.className='ghost rec-btn';btn.innerHTML='🎙 녹음';
+  btn.title='재생 위치부터 편집본을 틀면서 내 목소리를 녹음해요. 다시 누르거나 Space·Esc로 멈춰요.';
+  const opt=document.createElement('label');opt.className='rec-opt';opt.title='녹음하는 동안 편집본 소리를 꺼서 마이크에 다시 들어가지 않게 해요';
+  opt.innerHTML='<input type="checkbox" id="rec-mute" checked> 녹음 중 원래 소리 끄기';
+  row.append(btn,opt);
+  let st=null;   // {phase:'count'|'rec', stream, rec, chunks, at, recMs, playMs, timer}
+  const overlay=document.createElement('div');overlay.className='rec-count hidden';
+  const host=$('player')?.parentElement;if(host){if(getComputedStyle(host).position==='static')host.style.position='relative';host.appendChild(overlay);}
+  function stamp(){const d=new Date(),z=n=>String(n).padStart(2,'0');return `${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;}
+  async function toWav(blob){const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    try{const buf=await ctx.decodeAudioData(await blob.arrayBuffer()),n=buf.length,rate=buf.sampleRate,ch=buf.numberOfChannels,out=new DataView(new ArrayBuffer(44+n*2));
+      const w=(o,t)=>{for(let i=0;i<t.length;i++)out.setUint8(o+i,t.charCodeAt(i));};
+      w(0,'RIFF');out.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');out.setUint32(16,16,true);out.setUint16(20,1,true);out.setUint16(22,1,true);
+      out.setUint32(24,rate,true);out.setUint32(28,rate*2,true);out.setUint16(32,2,true);out.setUint16(34,16,true);w(36,'data');out.setUint32(40,n*2,true);
+      const data=[...Array(ch).keys()].map(c=>buf.getChannelData(c));
+      for(let i=0;i<n;i++){let v=0;for(const d of data)v+=d[i];v=Math.max(-1,Math.min(1,v/ch));out.setInt16(44+i*2,v<0?v*0x8000:v*0x7fff,true);}
+      return new Blob([out],{type:'audio/wav'});}finally{ctx.close();}}
+  function idle(){btn.classList.remove('on');btn.innerHTML='🎙 녹음';overlay.classList.add('hidden');window.recMute=false;}
+  async function start(){
+    if(!project?.state.clips.length)throw Error('먼저 편집할 영상을 올려 주세요.');
+    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('이 브라우저는 녹음을 지원하지 않아요. Chrome이나 Edge에서 열어 주세요.');
+    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
+    catch(e){throw Error('마이크를 쓸 수 없어요. 브라우저 주소창의 마이크 권한을 허용하고 마이크가 연결됐는지 확인해 주세요.');}
+    $('player').pause();const K=window.timelineKit,at=K.snap(editedPosition());
+    st={phase:'count',stream,chunks:[],at};btn.classList.add('on');btn.innerHTML='■ 취소';
+    for(const n of [3,2,1]){if(!st||st.phase!=='count')return;overlay.textContent=n;overlay.classList.remove('hidden');await new Promise(r=>setTimeout(r,800));}
+    if(!st||st.phase!=='count')return;overlay.classList.add('hidden');
+    const type=['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+    const rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:128000}:{});st.rec=rec;st.phase='rec';
+    rec.ondataavailable=e=>{if(e.data.size)st?.chunks.push(e.data);};
+    rec.onstart=()=>{st.recMs=performance.now();window.recMute=$('rec-mute').checked;
+      const p=$('player');p.addEventListener('playing',()=>{if(st&&!st.playMs)st.playMs=performance.now();},{once:true});seekEdited(st.at,true);};
+    rec.start(250);
+    const t0=performance.now();st.timer=setInterval(()=>{const sec=(performance.now()-t0)/1000;btn.innerHTML=`■ 정지 ${Math.floor(sec/60)}:${String(Math.floor(sec%60)).padStart(2,'0')}`;
+      const end=window.timelineKit.total();if(st?.playMs&&editedPosition()>=end-0.05)stop();},200);
+    btn.innerHTML='■ 정지 0:00';
+  }
+  function cancel(){if(!st)return;st.stream.getTracks().forEach(t=>t.stop());st=null;idle();toast('녹음을 취소했어요.');}
+  function stop(){if(!st)return;if(st.phase==='count')return cancel();const s=st;st=null;clearInterval(s.timer);$('player').pause();
+    s.rec.onstop=async()=>{s.stream.getTracks().forEach(t=>t.stop());idle();
+      const blob=new Blob(s.chunks,{type:s.rec.mimeType||'audio/webm'});if(blob.size<2000){toast('녹음된 소리가 없어요. 마이크를 확인해 주세요.');return;}
+      const lead=s.playMs&&s.recMs?Math.max(0,(s.playMs-s.recMs)/1000):0;
+      // 브라우저 녹음(webm)에는 길이 정보가 없어 원본 검사를 못 통과하므로 WAV로 바꿔 올린다
+      let wav;try{wav=await toWav(blob);}catch(e){toast('녹음을 변환하지 못했어요: '+e.message);return;}
+      const name=`녹음 ${stamp()}.wav`,file=new File([wav],name,{type:'audio/wav'});
+      const known=new Set((project?.assets||[]).map(a=>a.id));const n=window.timelineKit.layers().filter(l=>/^🎙 녹음/.test(l.label||'')).length+1;
+      window.timelineKit.addPending({name,track:1,at:s.at,known,lead,label:`🎙 녹음 ${n}`});
+      toast('녹음을 올리고 있어요. 다 올라가면 시작한 자리 소리 줄에 깔려요.');
+      try{await uploadMedia([file],false);}catch(error){toast(error.message);}};
+    s.rec.stop();}
+  btn.addEventListener('click',()=>{if(st)return st.phase==='count'?cancel():stop();start().catch(error=>{if(st){st.stream?.getTracks().forEach(t=>t.stop());st=null;}idle();toast(error.message);});});
+  document.addEventListener('keydown',e=>{if(!st)return;if(e.key==='Escape'||e.code==='Space'){e.preventDefault();e.stopImmediatePropagation();st.phase==='count'?cancel():stop();}},true);
+})();
+
+// 노이즈 제거: 선택한 기본 줄 구간·소리 레이어(여러 개면 모두)에 켜고 끈다. 렌더(미리보기 영상·최종 편집본)에 반영된다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-denoise';btn.className='ghost link-toggle';
+  btn.title='선택한 구간·소리의 웅웅거림·바닥 잡음을 줄여요. 렌더 미리보기·최종 편집본에 들어가요.';row.appendChild(btn);
+  function targets(){const id=window.selectedLayerId?.();
+    const cids=editMulti.size?[...editMulti].map(i=>project?.state.clips[i]?.id).filter(Boolean):(!id&&project?.state.clips[selected]?[project.state.clips[selected].id]:[]);
+    const lids=layerSel.size?[...layerSel]:(id&&!editMulti.size?[id]:[]);return {cids,lids};}
+  function items(){const {cids,lids}=targets();return [...(project?.state.clips||[]).filter(c=>cids.includes(c.id)),...(project?.state.layers||[]).filter(l=>lids.includes(l.id))];}
+  function refresh(){const it=items();btn.disabled=!it.length;const on=it.length&&it.every(x=>x.denoise);btn.classList.toggle('on',!!on);
+    btn.textContent=on?'🎧 노이즈 제거 켜짐':'🎧 노이즈 제거';}
+  btn.addEventListener('click',()=>{const {cids,lids}=targets(),it=items();if(!it.length)return;const on=!it.every(x=>x.denoise);
+    mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(on)x.denoise=true;else delete x.denoise;}})
+      .then(()=>{refresh();toast(on?`${it.length}개에 노이즈 제거를 켰어요. '렌더 미리보기'나 최종 편집본에서 들려요.`:`${it.length}개의 노이즈 제거를 껐어요.`);}).catch(error=>toast(error.message));});
+  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));refresh();
 })();

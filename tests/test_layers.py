@@ -86,3 +86,13 @@ def test_main_clip_volume_is_validated():
     s['clips'][0]['volume'] = 2.5
     with pytest.raises(ValueError):
         timeline.validate_state(s, ASSETS)
+
+
+def test_denoise_flag_is_validated():
+    s = state(denoise=True)
+    s['clips'][0]['denoise'] = True
+    out = timeline.validate_state(s, ASSETS)
+    assert out['clips'][0]['denoise'] and out['layers'][0]['denoise']
+    s['clips'][0]['denoise'] = 'yes'
+    with pytest.raises(ValueError):
+        timeline.validate_state(s, ASSETS)

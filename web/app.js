@@ -414,13 +414,13 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
   const at=(l,t)=>{const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;};
   function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>a.track-b.track).slice(0,pool.length);}
   function syncAudio(t,player){const ls=(project&&!rendered&&mode==='edited')?currentAudio(t):[];
-    const ed=!!(project&&!rendered&&mode==='edited');player.muted=ed&&!!clip()?.mute;{const v=ed?Math.min(1,clip()?.volume??1):1;if(player.volume!==v)player.volume=v;}const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
+    const ed=!!(project&&!rendered&&mode==='edited');player.muted=(ed&&!!clip()?.mute)||!!window.recMute;{const v=ed?Math.min(1,clip()?.volume??1):1;if(player.volume!==v)player.volume=v;}const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
     // 이미 그 레이어를 틀고 있는 소리는 그대로 두고, 새 레이어만 빈 소리에 맡긴다(끊김 방지)
     const ids=new Set(ls.map(l=>l.id));pool.forEach(la=>{if(!ids.has(la.dataset.lid))la.dataset.lid='';});
     for(const l of ls)if(!pool.some(la=>la.dataset.lid===l.id)){const free=pool.find(la=>!la.dataset.lid);if(free)free.dataset.lid=l.id;}
     pool.forEach(la=>{const l=ls.find(x=>x.id===la.dataset.lid);if(!l){if(!la.paused)la.pause();return;}
       const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
-      if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=Math.min(1,l.volume??1);
+      if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=window.recMute?0:Math.min(1,l.volume??1);
       if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;
       if(player.paused){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});});}
   function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false||l.audio_only)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
