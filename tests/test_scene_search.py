@@ -74,6 +74,17 @@ def test_source_manual_caption_moves_on_reorder_and_cut():
     assert result['signature']==timeline.signature(after) and manual['review']
 
 
+def test_manual_caption_follows_speed_change():
+    source=transcript();before=state();before['clips']=[{'id':'a','asset_id':'v','start':0,'end':3},{'id':'b','asset_id':'v','start':4,'end':7}]
+    before['captions']={'signature':timeline.signature(before),'items':[
+        {'id':'m1','start':.5,'end':1.5,'text':'앞 구간','edited':True},{'id':'m2','start':4,'end':5,'text':'뒤 구간','edited':True}]}
+    after=copy.deepcopy(before);after['clips'][0]['speed']=2
+    result=timeline.sync_captions(before,after,{'v':source})
+    got={c['text']:(c['start'],c['end']) for c in result['items'] if c.get('edited')}
+    assert got['앞 구간']==(.25,.75) and got['뒤 구간']==(2.5,3.5)
+    timeline.validate_captions(result['items'],timeline.duration(after['clips']))   # 배속 뒤에도 영상 길이를 넘지 않는다
+
+
 def test_observed_index_partial_is_not_searchable(tmp_path,monkeypatch):
     monkeypatch.setattr(scene_index,'DATA',tmp_path)
     conn=scene_index.connection('v')

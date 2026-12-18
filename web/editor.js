@@ -514,6 +514,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
         if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${v}× 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
 })();
 // 소리 크기: 선택한 기본 줄 구간·레이어(여러 개 골랐으면 모두)의 소리를 0~200%로.
 (function(){
@@ -533,6 +534,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
       .then(()=>toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`)).catch(error=>{toast(error.message);refresh();});});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
 })();
 
 // 오디오 추출: 선택한 기본 줄 구간의 소리를 위 레이어 줄(소리 전용)로 떼어 내고, 구간 자체는 소리를 끈다.
@@ -558,7 +560,8 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   btn.addEventListener('click',()=>{(btn.dataset.mode==='restore'?restore():extract()).catch(e=>toast(e.message));});
   document.addEventListener('keydown',e=>{if(e.key!=='r'&&e.key!=='R')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;e.preventDefault();btn.click();});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
-  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다document.addEventListener('keyup',()=>setTimeout(refresh,0));
   refresh();
 })();
 
@@ -648,5 +651,6 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(on)x.denoise=true;else delete x.denoise;}})
       .then(()=>{refresh();toast(on?`${it.length}개에 노이즈 제거를 켰어요. '렌더 미리보기'나 최종 편집본에서 들려요.`:`${it.length}개의 노이즈 제거를 껐어요.`);}).catch(error=>toast(error.message));});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
-  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));refresh();
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다document.addEventListener('keyup',()=>setTimeout(refresh,0));refresh();
 })();

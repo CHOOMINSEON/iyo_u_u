@@ -488,11 +488,11 @@ def sync_captions(before,state,assets):
     olditems=state.get('captions',{}).get('items',[])
     # before contains timing before the mutation; state retains user's latest text edits.
     for clip in before.get('clips',[]):
-        length=clip['end']-clip['start']
+        length=clip_length(clip);sp=clip_speed(clip)   # 배속 구간은 화면 시간 1초 = 원본 sp초
         for item in olditems:
             if not item.get('edited') and item.get('source_key'):continue
             a=max(offset,item['start']);b=min(offset+length,item['end'])
-            if b>a:source_edits.append((clip['asset_id'],clip['start']+a-offset,clip['start']+b-offset,item))
+            if b>a:source_edits.append((clip['asset_id'],clip['start']+(a-offset)*sp,clip['start']+(b-offset)*sp,item))
         offset+=length
     mapped=[];used=set();offset=0
     for clip in state.get('clips',[]):
@@ -500,12 +500,13 @@ def sync_captions(before,state,assets):
             if asset_id!=clip['asset_id']:continue
             left=max(a,clip['start']);right=min(b,clip['end'])
             if right<=left:continue
-            new={**item,'id':item['id']+':'+clip['id'],'start':round(offset+left-clip['start'],3),
-                 'end':round(offset+right-clip['start'],3),'source_asset_id':asset_id,'source_start':left,'source_end':right,
+            sp=clip_speed(clip)
+            new={**item,'id':item['id']+':'+clip['id'],'start':round(offset+(left-clip['start'])/sp,3),
+                 'end':round(min(offset+clip_length(clip),offset+(right-clip['start'])/sp),3),'source_asset_id':asset_id,'source_start':left,'source_end':right,
                  'edited':True,'review_token':'','reviewed':False,'review':True,
                  'review_reasons':list(dict.fromkeys(item.get('review_reasons',[])+['컷·순서 변경 후 자막 위치·원음 재검수 필요']))}
             if new['end']>new['start']:mapped.append(new);used.add(item['id'])
-        offset+=clip['end']-clip['start']
+        offset+=clip_length(clip)
     # A source-mapped user edit takes precedence over regenerated ASR in its interval.
     remaining=[c for c in result['items'] if not any(m['start']<c['end'] and m['end']>c['start'] for m in mapped)]
     items=sorted(remaining+mapped,key=lambda c:(c['start'],c['end']))
