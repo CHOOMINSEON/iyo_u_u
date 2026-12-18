@@ -42,14 +42,22 @@ function remember(state){history.push(clone(state));if(history.length>40)history
 // 이번 편집에서 사용자가 직접 옮기거나 길이를 바꾼 레이어는 건드리지 않는다. 끄면 레이어는 시간 위치 그대로.
 window.linkOn=()=>localStorage.getItem('studio-link')!=='0';
 function followClips(old,next){
+  const fresh=new Set(next._fresh||[]);delete next._fresh;   // 레이어에서 올린 구간처럼 '새 화면'인 구간: 다른 구간의 소리를 복사해 오지 않는다
   if(!window.linkOn())return 0;
   const f=next.fps||30,F=v=>Math.round(v*f)/f,EP=1e-6;
   const list=st=>{const out=[];let o=0;for(const c of st.clips||[]){const len=clipLen(c);out.push({c,o,len});o+=len;}return {out,total:o};};
   const A=list(old),B=list(next),oldIds=new Set((old.clips||[]).map(c=>c.id));
   const same=(a,b)=>a&&b&&a.at===b.at&&a.track===b.track&&a.start===b.start&&a.end===b.end&&(a.speed||1)===(b.speed||1);
+  // 새로 생긴 구간(자르기·복제·붙여넣기)은 예전 구간 하나에서 나온 것으로 본다. 같은 원본을 여러 번 쓴 편집에서
+  // 다른 구간의 소리까지 끌려와 겹치지 않게, 새 줄에서 가장 가까이 있는 같은 원본의 예전 구간을 출처로 정한다.
+  const origin=new Map();
+  B.out.forEach((n,j)=>{if(oldIds.has(n.c.id)||fresh.has(n.c.id))return;let best=null,bd=Infinity;
+    B.out.forEach((m,i)=>{if(!oldIds.has(m.c.id)||m.c.asset_id!==n.c.asset_id)return;const k=A.out.find(v=>v.c.id===m.c.id);if(!k)return;
+      if(Math.min(k.c.end,n.c.end)-Math.max(k.c.start,n.c.start)<=-EP)return;const d=Math.abs(i-j)+(i<j?0:.5);if(d<bd){bd=d;best=m.c.id;}});
+    if(best)origin.set(n.c.id,best);});
   // 예전 구간 k의 원본 [s0,s1) → 새 기본 줄에서 그 원본이 놓인 편집 시간 조각들
   function place(k,s0,s1){const res=[];
-    for(const n of B.out){if(n.c.asset_id!==k.c.asset_id)continue;if(n.c.id!==k.c.id&&oldIds.has(n.c.id))continue;
+    for(const n of B.out){if(n.c.asset_id!==k.c.asset_id)continue;if(n.c.id!==k.c.id&&(oldIds.has(n.c.id)||origin.get(n.c.id)!==k.c.id))continue;
       const a=Math.max(s0,n.c.start),b=Math.min(s1,n.c.end);if(b-a<EP)continue;
       res.push({src0:a,src1:b,x:n.o+(a-n.c.start)/clipSpeed(n.c)});}
     return res;}
@@ -83,11 +91,18 @@ function followClips(old,next){
   for(const a of ol)for(const b of ol){if(a===b||a.track!==b.track||Math.abs(a.at+lenOf(a)-b.at)>1.5/f)continue;
     const na=out.find(x=>x.id===a.id),nb=out.find(x=>x.id===b.id);if(!na||!nb||na.track!==nb.track)continue;
     const e=F(na.at+lenOf(na));if(nb.at<e-EP&&nb.at>=na.at){nb.at=e;changed++;}}
+  // 마지막 안전장치: 이번에 따라 움직인 레이어가 같은 줄의 다른 레이어와 겹치면 빈 줄로 옮긴다(캡컷처럼 겹친 소리는 다른 줄로)
+  const keptIds=new Set((next.layers||[]).filter(l=>{const p=(old.layers||[]).find(x=>x.id===l.id);return !p||!same(p,l);}).map(l=>l.id));
+  const LEN=l=>(l.end-l.start)/(l.speed||1),hit=(a,b)=>a!==b&&a.track===b.track&&a.at<b.at+LEN(b)-1e-3&&b.at<a.at+LEN(a)-1e-3;
+  let stuck=0;const order=out.slice().sort((a,b)=>(keptIds.has(b.id)?1:0)-(keptIds.has(a.id)?1:0)||a.at-b.at),placed=[];
+  for(const l of order){if(placed.some(x=>hit(x,l))){const MAXT=5;let k0=null;for(let d=1;d<=MAXT*2&&k0===null;d++){const k=l.track+(d%2?Math.ceil(d/2):-Math.ceil(d/2));if(k<1||k>MAXT)continue;if(!placed.some(x=>hit(x,{...l,track:k})))k0=k;}
+      if(k0!==null){l.track=k0;changed++;}else stuck++;}placed.push(l);}
+  if(stuck)setTimeout(()=>toast(`다섯 줄이 모두 차서 소리 ${stuck}개가 겹쳐 있어요. 겹친 곳을 정리해 주세요.`),300);
   next.layers=out;return changed;}
-function mutate(fn, track=true){
+function mutate(fn, track=true, follow=true){
   saving++;
   const task=saveQueue.catch(()=>{}).then(async()=>{
-    requireProject();const old=clone(project.state), next=clone(project.state);fn(next);followClips(old,next);
+    requireProject();const old=clone(project.state), next=clone(project.state);fn(next);if(follow)followClips(old,next);
     $('save-status').textContent='저장 중…';
     try{const result=await api('/projects/'+project.id,{method:'PUT',body:JSON.stringify({revision:project.revision,state:next,name:$('project-name').value.trim()||project.name})});if(track)remember(old);project=result;rendered=null;draw();}
     catch(error){localStorage.setItem('studio-recovery-'+project.id,JSON.stringify(next));if(error.message.includes('변경되었')){project=await api('/projects/'+project.id);draw();}throw error;}
@@ -185,7 +200,9 @@ action('clip-duplicate',()=>{const i=selected;return mutate(s=>s.clips.splice(i+
 action('clip-split',()=>{const c=clip();if(!c)throw Error('유지 구간을 선택해 주세요.');const value=prompt('원본 기준 분리할 시간(초)',seconds(mode==='edited'&&$('player').currentTime>c.start&&$('player').currentTime<c.end?$('player').currentTime:(c.start+c.end)/2));if(value===null)return;const time=+value;if(!(time>c.start&&time<c.end))throw Error('구간 안의 시간을 입력해 주세요.');const i=selected;return mutate(s=>{const old=s.clips[i];s.clips.splice(i,1,{...old,end:time},{...clone(old),id:uuid(),start:time});});});
 action('clip-merge',()=>{const i=selected;return mutate(s=>{const a=s.clips[i],b=s.clips[i+1];if(!b||a.asset_id!==b.asset_id||Math.abs(a.end-b.start)>.001||clipSpeed(a)!==clipSpeed(b)||!!a.mute!==!!b.mute)throw Error('같은 원본의 연속된 구간(속도·소리 설정이 같은 것)만 합칠 수 있어요.');a.end=b.end;s.clips.splice(i+1,1);});});
 for(const [id,delta]of [['clip-left',-1],['clip-right',1]])action(id,()=>{const i=selected,n=i+delta;if(n<0||n>=project.state.clips.length)return;selected=n;return mutate(s=>[s.clips[i],s.clips[n]]=[s.clips[n],s.clips[i]]);});
-action('undo',async()=>{if(!history.length)return;const state=history.pop();future.push(clone(project.state));await mutate(s=>Object.assign(s,state),false);});action('redo',async()=>{if(!future.length)return;const state=future.pop();history.push(clone(project.state));await mutate(s=>Object.assign(s,state),false);});
+// 되돌리기·다시는 저장해 둔 상태를 그대로 돌려놓는다('연결' 계산을 다시 하지 않는다).
+const restoreState=state=>s=>{for(const k of Object.keys(s))if(!(k in state))delete s[k];Object.assign(s,clone(state));};
+action('undo',async()=>{if(!history.length)return;const state=history.pop();future.push(clone(project.state));await mutate(restoreState(state),false,false);});action('redo',async()=>{if(!future.length)return;const state=future.pop();history.push(clone(project.state));await mutate(restoreState(state),false,false);});
 function frameValues(){return{mode:$('frame-mode').value,x:+$('frame-x').value,y:+$('frame-y').value,zoom:+$('frame-zoom').value};}
 action('frame-save',()=>{const i=selected,frame=frameValues();return mutate(s=>{if(!s.clips[i])throw Error('유지 구간을 선택해 주세요.');s.clips[i].frame=frame;});});action('frame-all',()=>{const frame=frameValues();return mutate(s=>s.clips.forEach(c=>c.frame=clone(frame)));});bind('frame-zoom','input',()=>$('zoom-value').textContent=$('frame-zoom').value+'×');bind('show-guides','change',()=>$('guides').classList.toggle('hidden',!$('show-guides').checked));
 action('generate-captions',async()=>{requireProject();await saveQueue;const old=clone(project.state);project=await api('/projects/'+project.id+'/captions',{method:'POST',body:JSON.stringify({revision:project.revision,target:+$('caption-target').value})});remember(old);draw();if(!project.state.captions.items.length)toast('인식된 대사가 없어요. 음성 인식을 실행하거나 자막을 직접 추가해 주세요.');});

@@ -149,7 +149,7 @@ main.studio-grid{grid-template-columns:250px minmax(0,1fr) 380px;gap:10px;paddin
 .studio .timeline{flex:0 0 auto;max-height:36vh;padding:8px 12px}
 .studio .timeline-heading{align-items:center}
 .studio .timeline-heading h2 span{display:inline;margin:0 0 0 6px}
-.studio .edit-tools{gap:4px;flex-wrap:nowrap;overflow-x:auto;padding:4px 0}
+.studio .edit-tools{gap:4px;flex-wrap:wrap;overflow:visible;padding:4px 0;row-gap:4px}   /* 창이 좁아도 버튼이 화면 밖으로 숨지 않게 줄바꿈 */
 .studio .edit-tools button{font-size:11px;padding:5px 8px;white-space:nowrap}
 .studio .edit-tools kbd{font-size:9px}
 .media-row{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:6px 0;padding:6px 0}
@@ -373,3 +373,6 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 .rec-opt{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted,#aab);white-space:nowrap}
 .rec-count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:900;color:#fff;background:#0007;z-index:20;pointer-events:none;-webkit-text-stroke:3px #000;paint-order:stroke fill}
 .rec-count.hidden{display:none}
+
+/* 타임라인에서 끄는 동안 글자가 선택되며 화면이 옆으로 밀리지 않게 */
+.track-wrap{user-select:none;-webkit-user-select:none}

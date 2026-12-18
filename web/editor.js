@@ -70,30 +70,35 @@ track().addEventListener('drop',e=>{
 
 // 마우스 왼쪽을 누른 채 끌면 구간을 자유롭게 옮긴다(자르기·선택 도구 모두). 6px 안쪽으로 움직이면 클릭으로 본다.
 let press=null,justDragged=false;
-function dropSpot(x,moving){const items=[...track().querySelectorAll('[data-clip]')].filter(el=>el!==moving);
+function dropSpot(x,moving){const skip=moving instanceof Set?moving:new Set([moving]);const items=[...track().querySelectorAll('[data-clip]')].filter(el=>!skip.has(el));
   for(const el of items){const r=el.getBoundingClientRect();if(x<r.left+r.width/2)return {el,after:false};}
   const last=items[items.length-1];return last?{el:last,after:true}:null;}
 function clearDrop(){track().querySelectorAll('.drop-before,.drop-after').forEach(x=>x.classList.remove('drop-before','drop-after'));}
 track().addEventListener('pointerdown',e=>{
   if(e.button!==0||e.shiftKey||e.target.closest('.trim'))return;const b=e.target.closest('[data-clip]');if(!b)return;
-  press={i:+b.dataset.clip,x:e.clientX,el:b,moved:false,y0:e.clientY,grab:(e.clientX-b.getBoundingClientRect().left)/Math.max(1e-6,b.getBoundingClientRect().width)*(project.state.clips[+b.dataset.clip].end-project.state.clips[+b.dataset.clip].start)};
+  const gi=editMulti.size>1&&editMulti.has(+b.dataset.clip)?[...editMulti].sort((a,b)=>a-b):null;   // 여러 개 골랐으면 고른 것을 한꺼번에 옮긴다
+  press={i:+b.dataset.clip,x:e.clientX,el:b,moved:false,y0:e.clientY,group:gi,els:gi?new Set(gi.map(i=>track().querySelector(`[data-clip="${i}"]`)).filter(Boolean)):new Set([b]),grab:(e.clientX-b.getBoundingClientRect().left)/Math.max(1e-6,b.getBoundingClientRect().width)*(project.state.clips[+b.dataset.clip].end-project.state.clips[+b.dataset.clip].start)};
 });
 window.addEventListener('pointermove',e=>{
   if(!press||trimming)return;const dx=e.clientX-press.x;
-  if(!press.moved){if(Math.abs(dx)<6)return;press.moved=true;hideCut();press.el.classList.add('dragging','moving');document.body.classList.add('clip-moving');}
-  press.el.style.transform=`translateX(${dx}px)`;press.el.dataset.dx=dx;clearDrop();document.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));
-  const row=window.timelineHooks?.rowAt(e.clientY);if(row&&row!==window.timelineHooks.mainRow){if(row!=='below')row.classList.add('drop-row');press.el.style.transform=`translate(${dx}px,${e.clientY-press.y0}px)`;}
-  else{const spot=dropSpot(e.clientX,press.el);if(spot)spot.el.classList.add(spot.after?'drop-after':'drop-before');}requestAnimationFrame(()=>window.paintTracks?.());
+  if(!press.moved){if(Math.abs(dx)<6&&Math.abs(e.clientY-press.y0)<6)return;press.moved=true;hideCut();press.els.forEach(el=>el.classList.add('dragging','moving'));document.body.classList.add('clip-moving');}
+  press.els.forEach(el=>{el.style.transform=`translateX(${dx}px)`;el.dataset.dx=dx;});clearDrop();document.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));
+  const row=window.timelineHooks?.rowAt(e.clientY);if(!press.group&&row&&row!==window.timelineHooks.mainRow){if(row!=='below')row.classList.add('drop-row');press.el.style.transform=`translate(${dx}px,${e.clientY-press.y0}px)`;}
+  else{const spot=dropSpot(e.clientX,press.els);if(spot)spot.el.classList.add(spot.after?'drop-after':'drop-before');}requestAnimationFrame(()=>window.paintTracks?.());
 });
 window.addEventListener('pointerup',e=>{
   if(!press)return;const p=press;press=null;if(!p.moved)return;
   justDragged=true;setTimeout(()=>{justDragged=false;},0);
-  const spot=dropSpot(e.clientX,p.el);p.el.style.transform='';delete p.el.dataset.dx;p.el.classList.remove('dragging','moving');document.body.classList.remove('clip-moving');clearDrop();document.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));
+  const spot=dropSpot(e.clientX,p.els);p.els.forEach(el=>{el.style.transform='';delete el.dataset.dx;el.classList.remove('dragging','moving');});document.body.classList.remove('clip-moving');clearDrop();document.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));
+  if(p.group){if(!spot)return;const T=+spot.el.dataset.clip+(spot.after?1:0),g=p.group,pos=T-g.filter(i=>i<T).length;
+    if(g.every((i,k)=>i===pos+k)){draw();return;}
+    return mutate(s=>{const moved=g.map(i=>s.clips[i]),rest=s.clips.filter((_,i)=>!g.includes(i));rest.splice(pos,0,...moved);s.clips=rest;})
+      .then(()=>{editMulti.clear();g.forEach((_,k)=>editMulti.add(pos+k));selectClip(pos,false);draw();toast(`구간 ${g.length}개를 옮겼어요.`);}).catch(error=>toast(error.message));}
   if(window.timelineHooks?.mainDropToLayer(p,e))return;
   if(!spot)return;let to=+spot.el.dataset.clip+(spot.after?1:0);const from=p.i;if(from<to)to-=1;if(from===to)return;
   selected=to;mutate(s=>{const [m]=s.clips.splice(from,1);s.clips.splice(to,0,m);}).then(()=>selectClip(to,false)).catch(error=>toast(error.message));
 });
-window.addEventListener('pointercancel',()=>{if(!press)return;press.el.style.transform='';press.el.classList.remove('dragging','moving');document.body.classList.remove('clip-moving');clearDrop();press=null;});
+window.addEventListener('pointercancel',()=>{if(!press)return;press.els.forEach(el=>{el.style.transform='';el.classList.remove('dragging','moving');});document.body.classList.remove('clip-moving');clearDrop();press=null;});
 
 // 양끝 끌어서 길이 조절(원본 시간 기준, 프레임 단위로 맞춤)
 track().addEventListener('pointerdown',e=>{
@@ -112,7 +117,7 @@ window.addEventListener('pointermove',e=>{
   requestAnimationFrame(()=>window.paintTracks?.());
 });
 window.addEventListener('pointerup',()=>{
-  if(!trimming)return;const t=trimming;trimming=null;t.el.draggable=true;t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));delete t.el.dataset.ts;delete t.el.dataset.te;window.trimTip?.(null);
+  if(!trimming)return;const t=trimming;trimming=null;t.el.draggable=false;t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));delete t.el.dataset.ts;delete t.el.dataset.te;window.trimTip?.(null);
   if(t.value===undefined||Math.abs(t.dt)<1e-6){window.layoutTimeline?.();return;}
   if(t.value===undefined||Math.abs(t.dt)<1e-6)return;
   const key=t.side==='l'?'start':'end';
@@ -225,6 +230,7 @@ function layout(){
     // 짧은 조각은 양끝 길이 손잡이가 조각을 다 덮어 끌어 옮길 수 없으므로 손잡이를 줄이거나(좁음) 없앤다(아주 좁음: 확대해서 길이 조절)
     el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);});
   drawRuler();drawPlayhead();requestAnimationFrame(paint);
+  for(const f of window.layoutHooks||[])try{f();}catch{}   // 툴바(속도·소리·오디오 추출·노이즈 제거)가 타임라인을 다시 그릴 때마다 상태를 맞춘다
 }
 window.layoutTimeline=layout;window.timelineKit={snap:v=>snap(v),layers:()=>layers(),total:()=>total(),addPending:p=>pending.push(p)};   // 블록 밖(녹음 등)에서 쓰는 도구
 window.selectedLayerId=()=>selectedLayer;
@@ -335,7 +341,8 @@ layerBox.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;const el=e.target.closest('[data-layer]');if(!el)return;const l=layers().find(x=>x.id===el.dataset.layer);if(!l)return;
   e.preventDefault();const h=e.target.closest('[data-ltrim]');
   if(h){h.classList.add('on');ltrim={id:l.id,side:h.dataset.ltrim,x:e.clientX,el,l:{...l}};return;}
-  lpress={id:l.id,x:e.clientX,y:e.clientY,el,l:{...l},moved:false};
+  const grp=layerSel.size>1&&layerSel.has(l.id)?layers().filter(x=>layerSel.has(x.id)).map(x=>({...x})):null;   // 여러 개 골랐으면 같이 옮긴다
+  lpress={id:l.id,x:e.clientX,y:e.clientY,el,l:{...l},moved:false,group:grp};
 });
 window.addEventListener('pointermove',e=>{
   if(ltrim){const t=ltrim,p=pps(),dt=(e.clientX-t.x)/p,a=project.assets.find(x=>x.id===t.l.asset_id),max=a?.metadata.duration??Infinity;
@@ -351,6 +358,12 @@ window.addEventListener('pointermove',e=>{
   if(!lpress)return;const dx=e.clientX-lpress.x,dy=e.clientY-lpress.y;
   if(lpress.moved){const wr=wrap.getBoundingClientRect();if(e.clientY>wr.bottom-24)wrap.scrollTop+=12;else if(e.clientY<wr.top+24)wrap.scrollTop-=12;}
   if(!lpress.moved){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;lpress.moved=true;hideCut();lpress.el.classList.add('moving');document.body.classList.add('clip-moving');}
+  if(lpress.group){const g=lpress.group,minAt=Math.min(...g.map(x=>x.at)),dt=Math.max(-minAt,dx/pps()),row=rowAt(e.clientY),
+      tr=row&&row!==mainRow&&row!=='below'?+row.dataset.track:row==='below'?MAX_LAYERS:lpress.l.track,minT=Math.min(...g.map(x=>x.track)),maxT=Math.max(...g.map(x=>x.track)),
+      dk=Math.max(1-minT,Math.min(MAX_LAYERS-maxT,tr-lpress.l.track));lpress.dt=dt;lpress.dk=dk;
+    for(const x of g){const el2=layerBox.querySelector(`[data-layer="${x.id}"]`);if(!el2)continue;el2.classList.add('moving');el2.style.left=(x.at+dt)*pps()+'px';
+      const r2=layerBox.querySelector(`.layer-row[data-track="${x.track+dk}"]`);if(r2&&el2.parentElement!==r2)r2.appendChild(el2);}
+    window.trimTip((lpress.l.at+dt)*pps(),`${g.length}개 옮기는 중 · ${dt>=0?'+':''}${dt.toFixed(2)}초${dk?` · ${dk>0?'아래':'위'}로 ${Math.abs(dk)}줄`:''}`);requestAnimationFrame(paint);return;}
   const row=rowAt(e.clientY);content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   const len=layerLen(lpress.l),rk=row&&row!==mainRow&&row!=='below'?+row.dataset.track:lpress.l.track;
   const at=snapEdges(Math.max(0,lpress.l.at+dx/pps()),len,rk,lpress.id);lpress.at=at;lpress.el.style.left=at*pps()+'px';
@@ -366,10 +379,18 @@ window.addEventListener('pointerup',e=>{
   if(ltrim){const t=ltrim;ltrim=null;window.trimTip(null);t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));if(!t.v)return;mutate(s=>{const l=s.layers.find(x=>x.id===t.id);if(l)Object.assign(l,t.v);}).catch(error=>toast(error.message));return;}
   if(!lpress)return;const p=lpress;lpress=null;document.body.classList.remove('clip-moving');window.trimTip(null);p.el.classList.remove('clash');content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   if(!p.moved){layerClick(p.l,e);return;}
+  if(p.group){layerBox.querySelectorAll('.moving').forEach(x=>x.classList.remove('moving'));const dt=p.dt||0,dk=p.dk||0;if(Math.abs(dt)<1e-6&&!dk){layout();return;}
+    let bumped=0;
+    return mutate(s=>{const ids=new Set(p.group.map(x=>x.id)),fixed=s.layers.filter(x=>!ids.has(x.id)),placed=[];
+      for(const x of p.group.slice().sort((a,b)=>a.at-b.at)){const l=s.layers.find(y=>y.id===x.id);if(!l)continue;const at=snap(Math.max(0,x.at+dt)),want=x.track+dk,len=layerLen(l);
+        const k=freeTrack(want,at,len,l.id,[...fixed,...placed]);if(k===null)throw Error('겹치지 않게 놓을 빈 줄이 없어요. 다른 곳으로 옮겨 주세요.');if(k!==want)bumped++;
+        l.at=at;l.track=k;placed.push(l);}})
+      .then(()=>toast(`${p.group.length}개를 함께 옮겼어요.`+(bumped?` (${bumped}개는 겹쳐서 다른 줄에)`:''))).catch(error=>{toast(error.message);layout();});}
   if(p.target==='main'){
     const a=project.assets.find(x=>x.id===p.l.asset_id);if(a?.metadata?.has_video===false||p.l.audio_only){toast('소리만 있는 파일은 기본 줄에 놓을 수 없어요.');layout();return;}
     let to=p.spot?+p.spot.el.dataset.clip+(p.spot.after?1:0):project.state.clips.length;
-    mutate(s=>{s.layers=s.layers.filter(x=>x.id!==p.id);s.clips.splice(to,0,{id:uuid(),asset_id:p.l.asset_id,start:p.l.start,end:p.l.end,label:p.l.label||'',frame:p.l.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));return;}
+    const nid=uuid();mutate(s=>{s._fresh=[nid];s.layers=s.layers.filter(x=>x.id!==p.id);s.clips.splice(to,0,{id:nid,asset_id:p.l.asset_id,start:p.l.start,end:p.l.end,label:p.l.label||'',frame:p.l.frame||{mode:'fit',x:.5,y:.5,zoom:1},
+      ...((p.l.speed||1)!==1?{speed:p.l.speed}:{}),...(p.l.volume===0?{mute:true}:p.l.volume!=null&&p.l.volume!==1?{volume:p.l.volume}:{}),...(p.l.denoise?{denoise:true}:{})});}).catch(error=>toast(error.message));return;}
   const want=typeof p.target==='number'?p.target:p.l.track,at=p.at??p.l.at,track=freeTrack(want,at,layerLen(p.l),p.id);
   if(track===null){toast('그 자리는 다섯 줄 모두 소리·화면이 있어 놓을 수 없어요. 빈 곳으로 옮겨 주세요.');layout();return;}
   if(track!==want)toast(`다른 구간과 겹쳐서 ${track+1}번 줄에 놓았어요.`);
@@ -393,7 +414,13 @@ function mainDropToLayer(p,e){
   const k=row==='below'?Math.min(MAX_LAYERS,layerBox.children.length+1):+row.dataset.track;const c=project.state.clips[p.i];if(!c)return false;
   const at=snap(Math.max(0,timeAt(e.clientX)-p.grab)),free=freeTrack(k,at,clipLen(c),null);
   if(free===null){toast('그 자리는 다섯 줄 모두 차 있어 내려놓을 수 없어요.');return true;}
-  mutate(s=>{s.clips.splice(p.i,1);s.layers=s.layers||[];s.layers.push({id:uuid(),track:free,asset_id:c.asset_id,start:c.start,end:c.end,at,label:c.label||'',frame:c.frame||{mode:'fit',x:.5,y:.5,zoom:1}});}).catch(error=>toast(error.message));
+  // 연결이 켜져 있으면 그 화면 위에 있던 소리 조각도 같이 내려간 자리로 옮긴다(안 그러면 화면이 빠지면서 지워진다)
+  let a0=0;for(let j=0;j<p.i;j++)a0+=clipLen(project.state.clips[j]);const a1=a0+clipLen(c);
+  const carry=window.linkOn?.()?layers().map(l=>{const ls=layerSpeed(l),x0=Math.max(l.at,a0),x1=Math.min(l.at+layerLen(l),a1);if(x1-x0<frame()/2)return null;
+    return {...clone(l),id:uuid(),at:snap(at+(x0-a0)),start:snap(l.start+(x0-l.at)*ls),end:snap(l.start+(x1-l.at)*ls)};}).filter(Boolean):[];
+  mutate(s=>{s.clips.splice(p.i,1);s.layers=s.layers||[];const vid={id:uuid(),track:free,asset_id:c.asset_id,start:c.start,end:c.end,at,label:c.label||'',frame:c.frame||{mode:'fit',x:.5,y:.5,zoom:1},
+    ...(clipSpeed(c)!==1?{speed:clipSpeed(c)}:{}),...(c.mute?{volume:0}:c.volume!=null&&c.volume!==1?{volume:c.volume}:{}),...(c.denoise?{denoise:true}:{})};s.layers.push(vid);
+    for(const q of carry){if(q.track===free)q.track=freeTrack(free,q.at,layerLen(q),q.id,[vid])??q.track;s.layers.push(q);}}).catch(error=>toast(error.message));
   return true;
 }
 window.timelineHooks={mainDropToLayer,rowAt:y=>rowAt(y),mainRow,timeAt};
@@ -466,6 +493,7 @@ document.addEventListener('keydown',e=>{
   if(key==='e')return run(splitHere);
   if(key==='q')return run(trimHead);
   if(key==='w')return run(trimTail);
+  if(key==='Escape'&&(editMulti.size||layerSel.size||selectedLayer))return run(()=>{editMulti.clear();layerSel.clear();selectedLayer=null;focusLayer=false;draw();});   // Esc: 선택 풀기
   if(key==='Delete'||key==='Backspace')return run(()=>(editMulti.size>1||layerSel.size)?removeMany():focusLayer&&selectedLayer?removeLayer():removeSelected());
   if(key===' ')return run(()=>{if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
   if(key==='ArrowLeft'||key==='ArrowRight')return run(()=>window.timelineNudge((key==='ArrowLeft'?-1:1)*(e.shiftKey?1:frame())));
@@ -523,7 +551,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){
         if(x.visual_asset_id&&v!==1){skipped++;continue;}
         if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${v}× 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});});
-  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
 })();
@@ -543,7 +571,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(v===1)delete x.volume;else x.volume=v;}})
       .then(()=>toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`)).catch(error=>{toast(error.message);refresh();});});
-  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
 })();
@@ -553,26 +581,28 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
 (function(){
   const row=document.querySelector('.edit-tools');if(!row)return;
   const btn=document.createElement('button');btn.type='button';btn.id='ed-extract-audio';btn.className='ghost';btn.title='선택한 구간의 소리를 위 레이어 줄로 떼어 내요 (R)';
-  row.appendChild(btn);
+  btn.innerHTML='♪ 오디오 추출 <kbd>R</kbd>';btn.dataset.mode='extract';row.appendChild(btn);   // 프로젝트를 열기 전에도 버튼 이름이 보이게
   const targets=()=>{const cs=project?.state.clips||[];const idx=(typeof editMulti!=='undefined'&&editMulti.size)?[...editMulti]:[selected];return idx.filter(i=>cs[i]).sort((a,b)=>a-b);};
   function refresh(){if(!project){btn.disabled=true;return;}const t=targets();btn.disabled=!t.length;
     const allMuted=t.length&&t.every(i=>project.state.clips[i].mute);btn.innerHTML=allMuted?'♪ 오디오 되돌리기':'♪ 오디오 추출 <kbd>R</kbd>';btn.dataset.mode=allMuted?'restore':'extract';}
   function extract(){const idx=targets();if(!idx.length)throw Error('소리를 떼어 낼 구간을 선택해 주세요.');
     return mutate(s=>{s.layers=s.layers||[];const offs=[];let off=0;for(const c of s.clips){offs.push(off);off+=clipLen(c);}
       const len=l=>(l.end-l.start)/(l.speed||1);let made=0;
-      for(const i of idx){const c=s.clips[i];if(c.mute)continue;if(clipSpeed(c)!==1)throw Error('속도를 바꾼 구간은 소리를 떼어 낼 수 없어요. 1×로 되돌린 뒤 해 주세요.');const a=offs[i],b=a+clipLen(c);
+      for(const i of idx){const c=s.clips[i];if(c.mute)continue;const a=offs[i],b=a+clipLen(c);
         let k=1;for(;k<=5;k++){if(!s.layers.some(l=>l.track===k&&l.at<b-1e-3&&l.at+len(l)>a+1e-3))break;}
         if(k>5)throw Error('소리를 놓을 빈 레이어 줄이 없어요. 겹치는 레이어를 정리해 주세요.');
-        s.layers.push({id:uuid(),track:k,asset_id:c.asset_id,start:c.start,end:c.end,at:a,label:'♪ '+(c.label||'오디오'),audio_only:true,from_clip:c.id,frame:{mode:'fit',x:.5,y:.5,zoom:1}});
+        s.layers.push({id:uuid(),track:k,asset_id:c.asset_id,start:c.start,end:c.end,at:a,label:'♪ '+(c.label||'오디오'),audio_only:true,from_clip:c.id,frame:{mode:'fit',x:.5,y:.5,zoom:1},
+          ...(clipSpeed(c)!==1?{speed:clipSpeed(c)}:{}),...(c.volume!=null&&c.volume!==1?{volume:c.volume}:{}),...(c.denoise?{denoise:true}:{})});   // 배속·소리 크기·노이즈 제거도 그대로 옮긴다
         c.mute=true;made++;}
       if(!made)throw Error('이미 소리를 떼어 낸 구간이에요.');}).then(()=>toast('소리를 레이어 줄로 떼어 냈어요. 화면과 따로 편집할 수 있어요.'));}
   function restore(){const idx=targets();return mutate(s=>{const ids=new Set(idx.map(i=>s.clips[i].id));
       for(const i of idx)delete s.clips[i].mute;s.layers=(s.layers||[]).filter(l=>!(l.audio_only&&ids.has(l.from_clip)));}).then(()=>toast('떼어 낸 소리를 지우고 구간 소리를 다시 켰어요.'));}
   btn.addEventListener('click',()=>{(btn.dataset.mode==='restore'?restore():extract()).catch(e=>toast(e.message));});
   document.addEventListener('keydown',e=>{if(window.shortcutKey(e)!=='r')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.isContentEditable||t.tagName==='INPUT'&&!['checkbox','radio','range','button'].includes(t.type)))return;e.preventDefault();btn.click();});
-  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
-  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
+ 
   refresh();
 })();
 
@@ -661,7 +691,8 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   btn.addEventListener('click',()=>{const {cids,lids}=targets(),it=items();if(!it.length)return;const on=!it.every(x=>x.denoise);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(on)x.denoise=true;else delete x.denoise;}})
       .then(()=>{refresh();toast(on?`${it.length}개에 노이즈 제거를 켰어요. '렌더 미리보기'나 최종 편집본에서 들려요.`:`${it.length}개의 노이즈 제거를 껐어요.`);}).catch(error=>toast(error.message));});
-  const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
-  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다document.addEventListener('keyup',()=>setTimeout(refresh,0));refresh();
+  document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
+ refresh();
 })();
