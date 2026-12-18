@@ -626,21 +626,31 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
 // 재생 속도(슬로우·빠르게): 레이어를 선택했으면 그 레이어, 아니면 선택한 기본 줄 구간에 적용.
 (function(){
   const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
-  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우)';
-  box.innerHTML='<span id="speed-target">속도</span><select id="layer-speed" disabled>'+[.25,.33,.5,.56,.67,.75,1,1.25,1.5,2,3,4].map(v=>`<option value="${v}">${v}×</option>`).join('')+'</select>';
-  row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#speed-target');
+  // 0.1배 단위 막대: 끌면 숫자가 바로 바뀌고 손을 떼면 적용. −·+ 버튼은 0.1배씩, 숫자를 두 번 누르면 1배로.
+  const box=document.createElement('div');box.className='layer-speed speed-bar';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우). 막대를 끌거나 −·+로 0.1배씩. 숫자를 두 번 누르면 1배';
+  box.innerHTML='<span id="speed-target">속도</span><button type="button" class="sp-step" data-d="-1" aria-label="0.1배 느리게">−</button><input id="layer-speed" type="range" min="0.3" max="4" step="0.1" value="1" disabled aria-label="재생 속도"><button type="button" class="sp-step" data-d="1" aria-label="0.1배 빠르게">+</button><b id="speed-val">1.0×</b>';
+  row.appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#speed-target'),val=box.querySelector('#speed-val');
+  const R1=v=>Math.round(v*10)/10,fmt=v=>(Math.abs(v-R1(v))<1e-9?R1(v).toFixed(1):String(+v.toFixed(2)))+'×';
+  let cur=1;const show=v=>{val.textContent=fmt(v);val.classList.toggle('changed',Math.abs(v-1)>1e-9);};
   function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
     if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
-  function refresh(){const t=target();sel.disabled=!t;const n=editMulti.size+layerSel.size;lab.textContent=n>1?`속도 (${n}개)`:t?.kind==='layer'?'레이어 속도':'구간 속도';
-    if(t){const v=+(t.item.speed||1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${+v.toFixed(4)}×</option>`);sel.value=String(v);}}
+  function refresh(){if(document.activeElement===sel&&sel.dataset.drag)return;const t=target();sel.disabled=!t;box.querySelectorAll('.sp-step').forEach(b=>b.disabled=!t);
+    const n=editMulti.size+layerSel.size;lab.textContent=n>1?`속도 (${n}개)`:t?.kind==='layer'?'레이어 속도':'구간 속도';
+    cur=t?+(t.item.speed||1):1;sel.value=String(cur);show(cur);}
   // 끌어서 여러 개를 골랐으면(기본 줄 구간·레이어) 고른 것 모두에 적용한다.
-  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;
+  function apply(v){const t=target();if(!t)return;v=Math.min(4,Math.max(.25,v));
     const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'?[t.item.id]:[]);
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
-    let skipped=0;
+    let skipped=0;cur=v;sel.value=String(v);show(v);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){
         if(x.visual_asset_id&&v!==1){skipped++;continue;}
-        if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${v}× 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});});
+        if(v===1)delete x.speed;else x.speed=v;}}).then(()=>{const n=cids.length+lids.length-skipped;toast(`${n}개에 ${fmt(v)} 적용했어요.`+(skipped?` (화면을 바꿔 얹은 ${skipped}개는 빼고)`:''));}).catch(error=>{toast(error.message);refresh();});}
+  sel.addEventListener('pointerdown',()=>{sel.dataset.drag='1';});sel.addEventListener('pointerup',()=>setTimeout(()=>delete sel.dataset.drag,60));
+  sel.addEventListener('input',()=>show(+sel.value));
+  sel.addEventListener('change',()=>{delete sel.dataset.drag;const v=R1(+sel.value);if(Math.abs(v-cur)>1e-9)apply(v);});
+  box.querySelectorAll('.sp-step').forEach(b=>b.addEventListener('click',()=>{const v=R1((Math.abs(cur-R1(cur))<1e-9?cur:(+b.dataset.d>0?Math.floor(cur*10)/10:Math.ceil(cur*10)/10))+ +b.dataset.d*.1);if(v<.3||v>4)return;apply(v);}));
+  val.addEventListener('dblclick',()=>{if(target()&&cur!==1)apply(1);});
+  sel.addEventListener('keydown',e=>e.stopPropagation());   // 막대에서 ←→는 속도 조절(타임라인 이동 아님)
   (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
