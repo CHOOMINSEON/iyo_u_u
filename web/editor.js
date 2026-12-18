@@ -501,6 +501,14 @@ let phLoop=0;function phTick(){const p=$('player');clipBoundary();drawPlayhead()
   phLoop=p.paused?0:requestAnimationFrame(phTick);}
 $('player').addEventListener('play',()=>{if(!phLoop)phLoop=requestAnimationFrame(phTick);});
 
+// 마우스 옆 버튼(G4=뒤로, G5=앞으로): 브라우저 뒤로·앞으로 가기 대신 이전·다음 컷으로 재생선을 옮긴다(↑·↓와 같음)
+const sideBtn=e=>e.button===3||e.button===4;
+document.addEventListener('mousedown',e=>{if(!sideBtn(e))return;e.preventDefault();
+  if(project?.state.clips.length)try{window.timelineJump(e.button===3?-1:1);}catch(error){toast(error.message);}},true);
+['mouseup','auxclick'].forEach(t=>document.addEventListener(t,e=>{if(sideBtn(e))e.preventDefault();},true));
+window.addEventListener('popstate',()=>{if(project)window.history.pushState(null,'',location.href);});   // 혹시 넘어가도 편집 화면을 떠나지 않게
+window.history.pushState(null,'',location.href);
+
 // 단축키 글자는 키보드 자리(e.code)로 읽는다. 한/영이 한글이어도(ㅠ·Process) B·A·E·Q·W·Ctrl+C 등이 그대로 먹는다.
 window.shortcutKey=function(e){const c=e.code||'';
   if(/^Key[A-Z]$/.test(c))return c.slice(3).toLowerCase();
