@@ -126,8 +126,8 @@ toolBox.innerHTML='<button type="button" data-tool="select" title="선택 도구
 $('ed-split')?.parentElement?.prepend(toolBox);
 function setTool(t){tool=t;toolBox.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));track().classList.toggle('blade',t==='blade');if(t!=='blade')hideCut();try{localStorage.setItem('studio-tool',t);}catch{}}
 toolBox.addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)setTool(b.dataset.tool);});
-setTool(tool);
 const cut=document.createElement('div');cut.className='cutline hidden';cut.innerHTML='<span></span>';track().parentElement.appendChild(cut);
+setTool(tool);   // cut을 만든 뒤에 불러야 한다(마지막 도구가 '선택'이면 hideCut이 cut을 쓴다)
 function hideCut(){cut.classList.add('hidden');}
 function showCut(e){
   if(tool!=='blade'||trimming||ltrim||dragFrom!==null||press?.moved||lpress?.moved||e.target.closest('.trim')){hideCut();return;}
@@ -437,10 +437,21 @@ let phLoop=0;function phTick(){const p=$('player');clipBoundary();drawPlayhead()
   phLoop=p.paused?0:requestAnimationFrame(phTick);}
 $('player').addEventListener('play',()=>{if(!phLoop)phLoop=requestAnimationFrame(phTick);});
 
+// 단축키 글자는 키보드 자리(e.code)로 읽는다. 한/영이 한글이어도(ㅠ·Process) B·A·E·Q·W·Ctrl+C 등이 그대로 먹는다.
+window.shortcutKey=function(e){const c=e.code||'';
+  if(/^Key[A-Z]$/.test(c))return c.slice(3).toLowerCase();
+  const map={BracketLeft:'[',BracketRight:']',Comma:',',Period:'.',Space:' ',Delete:'Delete',Backspace:'Backspace',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',Escape:'Escape'};
+  if(map[c])return map[c];const k=e.key||'';return k.length===1?k.toLowerCase():(k==='Process'?'':k);};
+function typing(t){const tag=(t?.tagName||'').toLowerCase();if(t?.isContentEditable||tag==='textarea')return true;
+  return tag==='input'&&!['checkbox','radio','range','button','submit','color','file'].includes((t.type||'text').toLowerCase());}
 // 단축키(입력창에 글자를 쓰는 중에는 동작하지 않음)
 document.addEventListener('keydown',e=>{
-  const tag=(e.target.tagName||'').toLowerCase();if(['input','textarea','select'].includes(tag)||e.target.isContentEditable||!project)return;
-  const key=e.key,ctrl=e.ctrlKey||e.metaKey,run=fn=>{e.preventDefault();try{Promise.resolve(fn()).catch(x=>toast(x.message));}catch(x){toast(x.message);}};
+  if(!project||e.isComposing&&!e.code)return;
+  // 글을 쓰는 칸에서만 막는다. 속도·소리 선택, 확대 슬라이더, 체크박스를 누른 뒤에도 단축키가 바로 먹게 그 칸에서 커서를 뺀다.
+  if(typing(e.target))return;
+  const t=e.target,tag=(t.tagName||'').toLowerCase();
+  if(['select','input','button'].includes(tag)&&window.shortcutKey(e)){t.blur();}
+  const key=window.shortcutKey(e)||e.key,ctrl=e.ctrlKey||e.metaKey,run=fn=>{e.preventDefault();try{Promise.resolve(fn()).catch(x=>toast(x.message));}catch(x){toast(x.message);}};
   const p=$('player');
   if(ctrl&&key.toLowerCase()==='z')return run(()=>$(e.shiftKey?'redo':'undo').click());
   if(ctrl&&key.toLowerCase()==='y')return run(()=>$('redo').click());
@@ -450,11 +461,11 @@ document.addEventListener('keydown',e=>{
   if(ctrl&&key.toLowerCase()==='x')return run(cutClips);
   if(ctrl&&key.toLowerCase()==='v')return run(pasteClips);
   if(ctrl||e.altKey)return;
-  if(key==='b'||key==='B')return run(()=>setTool('blade'));
-  if(key==='a'||key==='A')return run(()=>setTool('select'));
-  if(key==='e'||key==='E')return run(splitHere);
-  if(key==='q'||key==='Q')return run(trimHead);
-  if(key==='w'||key==='W')return run(trimTail);
+  if(key==='b')return run(()=>setTool('blade'));
+  if(key==='a')return run(()=>setTool('select'));
+  if(key==='e')return run(splitHere);
+  if(key==='q')return run(trimHead);
+  if(key==='w')return run(trimTail);
   if(key==='Delete'||key==='Backspace')return run(()=>(editMulti.size>1||layerSel.size)?removeMany():focusLayer&&selectedLayer?removeLayer():removeSelected());
   if(key===' ')return run(()=>{if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
   if(key==='ArrowLeft'||key==='ArrowRight')return run(()=>window.timelineNudge((key==='ArrowLeft'?-1:1)*(e.shiftKey?1:frame())));
@@ -558,7 +569,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   function restore(){const idx=targets();return mutate(s=>{const ids=new Set(idx.map(i=>s.clips[i].id));
       for(const i of idx)delete s.clips[i].mute;s.layers=(s.layers||[]).filter(l=>!(l.audio_only&&ids.has(l.from_clip)));}).then(()=>toast('떼어 낸 소리를 지우고 구간 소리를 다시 켰어요.'));}
   btn.addEventListener('click',()=>{(btn.dataset.mode==='restore'?restore():extract()).catch(e=>toast(e.message));});
-  document.addEventListener('keydown',e=>{if(e.key!=='r'&&e.key!=='R')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;e.preventDefault();btn.click();});
+  document.addEventListener('keydown',e=>{if(window.shortcutKey(e)!=='r')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.isContentEditable||t.tagName==='INPUT'&&!['checkbox','radio','range','button'].includes(t.type)))return;e.preventDefault();btn.click();});
   const prev=window.layoutTimeline;window.layoutTimeline=function(){prev();refresh();};
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다document.addEventListener('keyup',()=>setTimeout(refresh,0));
