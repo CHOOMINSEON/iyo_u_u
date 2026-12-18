@@ -12,8 +12,10 @@ def state(**layer):
 
 
 def test_valid_layers_are_frame_aligned():
-    s = timeline.validate_state(state(at=2.0101), ASSETS)
-    assert s['layers'][0]['at'] == pytest.approx(2.0)
+    # 원본 구간(start·end)은 프레임에 맞추고, 놓는 위치(at)는 배속 조각 끝에 딱 붙도록 반올림하지 않는다
+    s = timeline.validate_state(state(at=2.0101, start=1.01), ASSETS)
+    assert s['layers'][0]['start'] == pytest.approx(1.0)
+    assert s['layers'][0]['at'] == pytest.approx(2.0101)
 
 
 @pytest.mark.parametrize('bad', [{'track': 0}, {'track': 6}, {'end': 11}, {'at': -1}, {'asset_id': 'x'}, {'volume': 3}])

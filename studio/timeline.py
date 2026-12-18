@@ -109,7 +109,8 @@ def validate_state(state, assets):
             raise ValueError('레이어 구간의 시간을 원본 범위 안에서 설정해 주세요.')
         layer['start'] = round(start * fps) / fps
         layer['end'] = min(round(end * fps) / fps, math.floor(asset['metadata']['duration'] * fps) / fps)
-        layer['at'] = round(at * fps) / fps
+        # 배속 조각은 끝이 프레임 사이에 오므로, 놓는 위치는 프레임으로 반올림하지 않아야 앞 조각에 빈틈 없이 붙는다
+        layer['at'] = round(at, 5)
         if layer['end'] <= layer['start']:
             raise ValueError('레이어 구간은 출력 프레임 하나 이상이어야 합니다.')
         if not isinstance(layer.get('audio_only', False), bool) or not isinstance(layer.get('mute', False), bool):
@@ -512,11 +513,25 @@ def sync_captions(before,state,assets):
     items=sorted(remaining+mapped,key=lambda c:(c['start'],c['end']))
     for first,second in zip(items,items[1:]):
         if first['end']>second['start']:first['end']=second['start']
-    result['items']=[c for c in items if c['end']>c['start']]
+    result['items']=tidy_captions([c for c in items if c['end']>c['start']])
     result['archived_edits']=[c for c in result['archived_edits'] if c['id'] not in used]
     result['archived_edits'] += [{**c,'archive_reason':'해당 원본 구간이 삭제되어 표시할 위치 없음'} for c in olditems
                                 if c.get('edited') and c['id'] not in used and c['id'] not in {a['id'] for a in result['archived_edits']}]
     return result
+
+def tidy_captions(items, sliver=.05, gap=.12):
+    """컷을 자를 때마다 자막이 조각나 같은 문장이 여러 번 쌓이지 않게 정리한다.
+    한 프레임도 안 되는 조각은 버리고, 바로 붙은 같은 문장은 하나로 합친다."""
+    out = []
+    for c in sorted(items, key=lambda c: (c['start'], c['end'])):
+        if c['end'] - c['start'] < sliver:
+            continue
+        if out and c['text'].strip() == out[-1]['text'].strip() and c['start'] - out[-1]['end'] <= gap:
+            out[-1]['end'] = max(out[-1]['end'], c['end'])
+            continue
+        out.append({**c, 'text': c['text'].strip()})
+    return out
+
 
 def validate_captions(items, length):
     previous_end = 0

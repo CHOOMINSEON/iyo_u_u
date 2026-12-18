@@ -179,6 +179,15 @@ def project(ident):
                              (json.dumps(value['state'], ensure_ascii=False), ident, value['revision']))
         except (KeyError, ValueError, TypeError):
             pass
+    caps = value['state'].get('captions') or {}
+    if caps.get('items'):
+        # 컷 편집 때 조각난 자막(같은 문장 반복·한 프레임도 안 되는 조각)은 열 때 한 문장으로 정리한다.
+        tidy = timeline.tidy_captions(caps['items'])
+        if len(tidy) != len(caps['items']):
+            caps['items'] = tidy
+            with db.connection() as conn:   # 같은 편집이라 revision은 올리지 않는다
+                conn.execute('UPDATE projects SET state=? WHERE id=? AND revision=?',
+                             (json.dumps(value['state'], ensure_ascii=False), ident, value['revision']))
     for item in value['state'].get('captions', {}).get('items', []):
         item['reviewed'] = proofreading.approved(item)
     value['duration'] = timeline.duration(value['state'].get('clips', []))

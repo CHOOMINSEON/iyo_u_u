@@ -171,8 +171,10 @@ function snapEdges(at,len,k,ignore){const tol=8/pps(),pts=[];
   // 가까운 붙일 자리 중 그 줄에서 겹치지 않는 곳을 먼저 고른다(겹치면 다른 줄로 밀려나므로)
   const cand=[];for(const q of pts){if(Math.abs(at-q)<tol)cand.push(q);if(Math.abs(at+len-q)<tol)cand.push(q-len);}
   cand.sort((u,v)=>Math.abs(u-at)-Math.abs(v-at));
-  const fit=[at,...cand].filter(c=>c>=0).sort((u,v)=>Math.abs(u-at)-Math.abs(v-at)).find(c=>!clashes(k,snap(c),len,ignore));
-  return snap(Math.max(0,fit??cand[0]??at));}
+  // 이웃 끝에 붙일 때는 프레임으로 반올림하지 않는다(배속 조각 끝이 프레임 사이에 있어도 빈틈 없이 딱 붙게)
+  const exact=new Set(cand),pos=c=>exact.has(c)?Math.round(c*1e5)/1e5:snap(c);
+  const fit=[...cand.filter(c=>c>=0),at].find(c=>!clashes(k,pos(c),len,ignore));   // 가까운 붙일 자리가 있으면 그쪽이 먼저
+  const best=fit??cand[0]??at;return Math.max(0,pos(best));}
 function total(){let t=editedLength();for(const l of layers())t=Math.max(t,l.at+layerLen(l));return Math.max(t,1);}
 function pps(){return Math.max(.0001,(wrap.clientWidth-30)/total())*zoom;}
 const timeAt=clientX=>Math.max(0,(clientX-content.getBoundingClientRect().left)/pps());
@@ -382,7 +384,7 @@ window.addEventListener('pointerup',e=>{
   if(p.group){layerBox.querySelectorAll('.moving').forEach(x=>x.classList.remove('moving'));const dt=p.dt||0,dk=p.dk||0;if(Math.abs(dt)<1e-6&&!dk){layout();return;}
     let bumped=0;
     return mutate(s=>{const ids=new Set(p.group.map(x=>x.id)),fixed=s.layers.filter(x=>!ids.has(x.id)),placed=[];
-      for(const x of p.group.slice().sort((a,b)=>a.at-b.at)){const l=s.layers.find(y=>y.id===x.id);if(!l)continue;const at=snap(Math.max(0,x.at+dt)),want=x.track+dk,len=layerLen(l);
+      for(const x of p.group.slice().sort((a,b)=>a.at-b.at)){const l=s.layers.find(y=>y.id===x.id);if(!l)continue;const at=Math.max(0,Math.round((x.at+snap(dt))*1e5)/1e5),want=x.track+dk,len=layerLen(l);
         const k=freeTrack(want,at,len,l.id,[...fixed,...placed]);if(k===null)throw Error('겹치지 않게 놓을 빈 줄이 없어요. 다른 곳으로 옮겨 주세요.');if(k!==want)bumped++;
         l.at=at;l.track=k;placed.push(l);}})
       .then(()=>toast(`${p.group.length}개를 함께 옮겼어요.`+(bumped?` (${bumped}개는 겹쳐서 다른 줄에)`:''))).catch(error=>{toast(error.message);layout();});}
@@ -408,6 +410,40 @@ function layerClick(l,e){
   editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();seekTo(t);draw();
 }
 function removeLayer(){if(!selectedLayer)throw Error('삭제할 레이어를 선택해 주세요.');const id=selectedLayer;selectedLayer=null;focusLayer=false;return mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);});}
+
+// 오른쪽 클릭 메뉴(캡컷처럼): 레이어 줄의 간격 채우기·모든 간격 채우기
+const ctx=document.createElement('div');ctx.className='tl-menu hidden';document.body.appendChild(ctx);
+function hideMenu(){ctx.classList.add('hidden');}
+const rowItems=k=>layers().filter(x=>x.track===k).sort((a,b)=>a.at-b.at);
+const R5=v=>Math.round(v*1e5)/1e5;
+// t 위치의 빈 간격(또는 t에서 시작하는 구간 바로 앞 간격)을 없애고 뒤 구간들을 그만큼 당긴다
+function gapAt(k,t){const items=rowItems(k);let prevEnd=0;
+  for(const x of items){if(x.at>=t-EPS||(t>=prevEnd&&t<x.at)){const g=x.at-prevEnd;return g>1e-4?{from:x.at,size:g}:null;}prevEnd=Math.max(prevEnd,x.at+layerLen(x));}
+  return null;}
+function fillGap(k,t){const g=gapAt(k,t);if(!g){toast('채울 간격이 없어요.');return;}
+  return mutate(s=>{for(const l of s.layers||[])if(l.track===k&&l.at>=g.from-EPS)l.at=R5(Math.max(0,l.at-g.size));})
+    .then(()=>toast(`간격 ${g.size.toFixed(2)}초를 채웠어요.`)).catch(error=>toast(error.message));}
+function fillAll(k){const items=rowItems(k);if(items.length<2&&!(items[0]?.at>1e-4)){toast('채울 간격이 없어요.');return;}
+  let cur=items[0].at,n=0;const plan=items.map(x=>{const at=R5(cur);if(Math.abs(at-x.at)>1e-4)n++;cur=at+layerLen(x);return [x.id,at];});
+  if(!n){toast('채울 간격이 없어요.');return;}
+  return mutate(s=>{const m=new Map(plan);for(const l of s.layers||[])if(m.has(l.id))l.at=m.get(l.id);})
+    .then(()=>toast(`${k+1}번 줄의 간격 ${n}곳을 모두 채웠어요.`)).catch(error=>toast(error.message));}
+content.addEventListener('contextmenu',e=>{
+  const el=e.target.closest('[data-layer]'),row=e.target.closest('.layer-row');if(!row){hideMenu();return;}
+  e.preventDefault();const k=+row.dataset.track,l=el?layers().find(x=>x.id===el.dataset.layer):null,t=l?l.at:timeAt(e.clientX);
+  let g=gapAt(k,t);if(!g&&l){const next=rowItems(k).find(x=>x.at>l.at+EPS);if(next)g=gapAt(k,next.at);}
+  const gt=g?g.from:t,any=rowItems(k).some((x,i,a)=>i?x.at-(a[i-1].at+layerLen(a[i-1]))>1e-4:x.at>1e-4);
+  ctx.innerHTML=`<button data-m="gap" ${g?'':'disabled'}>간격 채우기${g?` <small>${g.size.toFixed(2)}초</small>`:''}</button><button data-m="all" ${any?'':'disabled'}>모든 간격 채우기</button>`+
+    (l?`<hr><button data-m="sel">선택</button><button data-m="del">삭제</button>`:'');
+  ctx.onclick=ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;hideMenu();const m=b.dataset.m;
+    if(m==='gap')fillGap(k,gt);else if(m==='all')fillAll(k);
+    else if(m==='sel'){editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();draw();}
+    else if(m==='del'){const id=l.id;if(selectedLayer===id)selectedLayer=null;layerSel.delete(id);mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);}).catch(error=>toast(error.message));}};
+  ctx.classList.remove('hidden');const w=ctx.offsetWidth,h=ctx.offsetHeight;
+  ctx.style.left=Math.min(e.clientX,innerWidth-w-6)+'px';ctx.style.top=Math.min(e.clientY,innerHeight-h-6)+'px';});
+window.addEventListener('pointerdown',e=>{if(!ctx.contains(e.target))hideMenu();},true);
+window.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu();});
+window.addEventListener('blur',hideMenu);wrap.addEventListener('scroll',hideMenu);
 
 // 기본 줄 구간을 아래 레이어 줄로 끌어내리기(편집 중 위치 그대로)
 function mainDropToLayer(p,e){
