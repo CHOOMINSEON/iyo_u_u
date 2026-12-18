@@ -9,7 +9,7 @@ let dragFrom=null,trimming=null;
 // 재생 위치가 가리키는 (구간 번호, 원본 시간). 최종 영상을 재생 중이면 편집본 시간에서 역산한다.
 function playhead(){
   if(!project?.state.clips.length)return null;
-  const t=$('player').currentTime||0;
+  const t=(rendered?$('player').currentTime:playerTime())||0;
   if(rendered){let off=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],len=clipLen(c);if(t<off+len||i===project.state.clips.length-1)return{index:i,time:c.start+Math.min(len,Math.max(0,t-off))*clipSpeed(c)};off+=len;}}
   if(mode==='edited'&&clip())return{index:selected,time:t};
   return null;
@@ -531,7 +531,7 @@ $('player').addEventListener('timeupdate',drawPlayhead);$('player').addEventList
 // 재생 중에는 매 프레임 선을 옮기고, 화면 밖으로 나가면 따라 스크롤한다.
 let phLoop=0;function phTick(){const p=$('player');clipBoundary();drawPlayhead();
   const x=playheadX();if(x!==null&&!scrub&&(x>wrap.scrollLeft+wrap.clientWidth-30||x<wrap.scrollLeft))wrap.scrollLeft=Math.max(0,x-40);
-  phLoop=p.paused?0:requestAnimationFrame(phTick);}
+  phLoop=transportPlaying()?requestAnimationFrame(phTick):0;}
 $('player').addEventListener('play',()=>{if(!phLoop)phLoop=requestAnimationFrame(phTick);});
 
 // 마우스 옆 버튼(G4=뒤로, G5=앞으로): 브라우저 뒤로·앞으로 가기 대신 재생선을 옮긴다.
@@ -585,7 +585,7 @@ document.addEventListener('keydown',e=>{
   if(key==='e'||key==='q'||key==='w')return run(()=>window.layerCut(key)??(key==='e'?splitHere():key==='q'?trimHead():trimTail()));   // 소리 조각을 골랐으면 그 조각, 아니면 영상 구간
   if(key==='Escape'&&(editMulti.size||layerSel.size||selectedLayer))return run(()=>{editMulti.clear();layerSel.clear();selectedLayer=null;focusLayer=false;draw();});   // Esc: 선택 풀기
   if(key==='Delete'||key==='Backspace')return run(()=>window.deleteChosen());
-  if(key===' ')return run(()=>{if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
+  if(key===' ')return run(()=>{if(pendingSeek?.play){pendingSeek.play=false;return;}if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
   if(key==='ArrowLeft'||key==='ArrowRight')return run(()=>window.timelineNudge((key==='ArrowLeft'?-1:1)*(e.shiftKey?1:frame())));
   if(key===','||key==='.'||key==='<'||key==='>')return run(()=>window.timelineNudge((key===','||key==='<'?-1:1)*(e.shiftKey?1:frame())));
   if(key==='ArrowUp'||key==='ArrowDown')return run(()=>window.timelineJump(key==='ArrowUp'?-1:1));

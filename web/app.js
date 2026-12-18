@@ -30,7 +30,10 @@ function clipLen(c){return (c.end-c.start)/clipSpeed(c);}
 function editedLength(state=project?.state){return (state?.clips||[]).reduce((n,c)=>n+clipLen(c),0);}
 function captionSynced(){return project?.state.captions?.signature===project?.signature;}
 function selectedOffset(){return (project?.state.clips||[]).slice(0,selected).reduce((n,c)=>n+clipLen(c),0);}
-function editedPosition(){if(rendered)return $('player').currentTime;return mode==='source'?$('player').currentTime:Math.max(0,selectedOffset()+($('player').currentTime-(clip()?.start||0))/clipSpeed(clip()));}
+// 컷이 바뀌며 새 영상을 불러오는 동안 player.currentTime은 0 같은 엉뚱한 값이라, 그 사이엔 가려는 시각을 쓴다(재생선이 뒤로 튀고 대사가 다시 들리던 원인).
+function playerTime(){const p=$('player');if(rendered||mode!=='edited')return p.currentTime;const c=clip();let t=pendingSeek?pendingSeek.time:p.currentTime;if(c)t=Math.min(c.end,Math.max(c.start,t));return t;}
+function transportPlaying(){const p=$('player');return !p.paused||!!pendingSeek?.play;}
+function editedPosition(){if(rendered)return $('player').currentTime;return mode==='source'?$('player').currentTime:Math.max(0,selectedOffset()+(playerTime()-(clip()?.start||0))/clipSpeed(clip()));}
 
 async function loadProjects(preferred){const list=await api('/projects');$('projects').innerHTML='<option value="">프로젝트 선택</option>'+list.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');const id=preferred||list[0]?.id;if(id){$('projects').value=id;await loadProject(id);}}
 async function loadProject(id){planFormProject=null;captionFindings.clear();$('player').pause();rendered=null;currentSource=null;project=await api('/projects/'+id);selected=0;activeAsset=project.assets.find(a=>a.status==='ready')?.id||project.assets[0]?.id;history=[];future=[];currentJobIds=new Map();latestAuto=null;latestExport=null;latestScript=null;scriptFormProject=null;draw();await poll();}
@@ -158,7 +161,7 @@ const previewReady=new Set(),previewFailed=new Set();let previewChecking=false;
 function playUrl(url){const m=/^\/api\/assets\/([^/?]+)\/video$/.exec(url);return m&&previewReady.has(m[1])?'/api/assets/'+m[1]+'/preview.mp4':url;}
 async function checkPreviews(){if(previewChecking||!project)return;previewChecking=true;try{for(const a of project.assets||[]){if(a.status!=='ready'||a.metadata?.has_video===false||previewReady.has(a.id)||previewFailed.has(a.id))continue;const r=await api('/assets/'+a.id+'/preview-status').catch(()=>null);if(!r)continue;if(r.ready){previewReady.add(a.id);const p=$('player'),orig='/api/assets/'+a.id+'/video';if(currentSource===orig&&p.paused){const t=p.currentTime;currentSource=null;setSource(orig,t,false);}}else if(!r.available)previewFailed.add(a.id);}}finally{previewChecking=false;}}
 setInterval(checkPreviews,3000);
-function setSource(url,time=0,play=false){url=playUrl(url);const player=$('player');contextEnd=null;$('video-empty').classList.add('hidden');$('video-warning').classList.add('hidden');pendingSeek={time,play};if(currentSource!==url){player.pause();currentSource=url;player.src=url;}else if(player.readyState>=1){player.currentTime=time;pendingSeek=null;if(play)player.play().catch(()=>{});}applyFrame();}
+function setSource(url,time=0,play=false){url=playUrl(url);const player=$('player');contextEnd=null;$('video-empty').classList.add('hidden');$('video-warning').classList.add('hidden');pendingSeek={time,play};if(currentSource!==url){player.pause();currentSource=url;player.src=url;}else if(player.readyState>=1){if(!(play&&!player.paused&&Math.abs(player.currentTime-time)<.06))player.currentTime=time;pendingSeek=null;if(play)player.play().catch(()=>{});}applyFrame();}
 bind('player','loadedmetadata',()=>{if(pendingSeek){const{time,play}=pendingSeek;pendingSeek=null;$('player').currentTime=time;if(play)$('player').play().catch(()=>{});}});
 function selectClip(index,play=false){if(!project.state.clips[index])return;const prevAsset=activeAsset;selected=index;activeAsset=clip().asset_id;scenePreviewEnd=null;rendered=null;mode='edited';$('edited-view').classList.add('active');$('source-view').classList.remove('active');$('preview-label').textContent='원본 기반 구간 미리보기 · HDR 색은 렌더로 확인';setSource('/api/assets/'+activeAsset+'/video',clip().start,play);drawClip();if(!play||prevAsset!==activeAsset){drawAnalysis();waveform();}document.querySelectorAll('[data-clip]').forEach(b=>b.classList.toggle('active',+b.dataset.clip===index));}
 function seekEdited(time,play=false){if(rendered){$('player').currentTime=time;if(play)$('player').play();return;}let offset=0;for(let i=0;i<project.state.clips.length;i++){const c=project.state.clips[i],length=clipLen(c);if(time<offset+length||i===project.state.clips.length-1){selectClip(i,false);setSource('/api/assets/'+c.asset_id+'/video',c.start+Math.min(length,Math.max(0,time-offset))*clipSpeed(c),play);break;}offset+=length;}}
@@ -166,8 +169,8 @@ function seekSource(time,end=null){if(!asset()||asset().status!=='ready')return;
 function clipBoundary(ended=false){const player=$('player');if(rendered||mode!=='edited'||!clip()||player.seeking||pendingSeek)return;if(ended||player.currentTime>=clip().end-.02){if((ended||!player.paused)&&selected<project.state.clips.length-1)selectClip(selected+1,true);else player.pause();}}
 bind('player','ended',()=>clipBoundary(true));
 bind('player','timeupdate',()=>{const player=$('player');if(contextEnd!==null&&player.currentTime>=contextEnd){player.pause();contextEnd=null;}clipBoundary();const t=editedPosition();$('playhead').textContent=clock(t,true);$('scrub').max=rendered?player.duration||1:(mode==='source'?asset()?.metadata.duration||1:editedLength()||1);$('scrub').value=t;const cap=captionSynced()?project.state.captions.items.find(c=>c.start<=t&&c.end>t):null;$('caption-overlay').textContent=$('show-captions').checked&&mode==='edited'?cap?.text||'':'';if(!$('background-video').paused&&Math.abs($('background-video').currentTime-player.currentTime)>.25)$('background-video').currentTime=player.currentTime;});
-bind('player','play',()=>{$('play').textContent='Ⅱ';const bg=$('background-video');if(bg.style.display!=='block')return;bg.currentTime=$('player').currentTime;bg.play().catch(()=>{});});bind('player','pause',()=>{$('play').textContent='▶';$('background-video').pause();});bind('player','error',()=>{$('video-warning').classList.remove('hidden');$('video-warning').textContent='이 브라우저에서 원본 코덱을 재생하지 못합니다. 렌더 미리보기를 만들면 H.264로 확인할 수 있어요.';});
-action('play',()=>{if(!$('player').src)throw Error('원본을 먼저 올려주세요.');$('player').paused?$('player').play():$('player').pause();});bind('scrub','input',()=>mode==='source'?$('player').currentTime=+$('scrub').value:seekEdited(+$('scrub').value));action('edited-view',()=>selectClip(selected));action('source-view',()=>seekSource(clip()?.start||0));
+bind('player','play',()=>{$('play').textContent='Ⅱ';const bg=$('background-video');if(bg.style.display!=='block')return;bg.currentTime=$('player').currentTime;bg.play().catch(()=>{});});bind('player','pause',()=>{if(pendingSeek?.play)return;$('play').textContent='▶';$('background-video').pause();});bind('player','error',()=>{$('video-warning').classList.remove('hidden');$('video-warning').textContent='이 브라우저에서 원본 코덱을 재생하지 못합니다. 렌더 미리보기를 만들면 H.264로 확인할 수 있어요.';});
+action('play',()=>{if(!$('player').src)throw Error('원본을 먼저 올려주세요.');if(pendingSeek?.play){pendingSeek.play=false;return;}$('player').paused?$('player').play():$('player').pause();});bind('scrub','input',()=>mode==='source'?$('player').currentTime=+$('scrub').value:seekEdited(+$('scrub').value));action('edited-view',()=>selectClip(selected));action('source-view',()=>seekSource(clip()?.start||0));
 document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===button));document.querySelectorAll('.tab-content').forEach(p=>p.classList.toggle('hidden',p.id!=='tab-'+button.dataset.tab));}));
 action('import-timeline',()=>$('import-file').click());
 bind('import-file','change',async()=>{const f=$('import-file').files[0];$('import-file').value='';if(!f)return;
@@ -439,8 +442,9 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
     pool.forEach(la=>{const l=ls.find(x=>x.id===la.dataset.lid);if(!l){if(!la.paused)la.pause();return;}
       const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
       if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=window.recMute?0:Math.min(1,l.volume??1);
-      if(la.readyState>=1&&Math.abs(la.currentTime-want)>(player.paused?.04:.25))la.currentTime=want;
-      if(player.paused){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});});}
+      const on=transportPlaying(),moving=on&&(pendingSeek||player.seeking);
+      if(!moving&&la.readyState>=1&&Math.abs(la.currentTime-want)>(on?.25:.04))la.currentTime=want;
+      if(!on){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});});}
   function current(t){const ls=(project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);if(!a||a.metadata?.has_video===false||l.audio_only)return false;const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;});
     return ls.sort((a,b)=>b.track-a.track)[0]||null;}
   function sync(){const player=$('player');syncAudio(project?editedPosition():0,player);if(!project||rendered||mode!=='edited'){lv.style.display='none';lv.pause();return;}
@@ -449,9 +453,10 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
     if(lv.dataset.src!==url){lv.dataset.src=url;lv.src=url;}
     const fr=l.frame||{};lv.style.objectFit=fr.mode==='fit'||fr.mode==='blur'?'contain':'cover';
     lv.style.display='block';lv.playbackRate=sp;
-    if(lv.readyState>=1&&Math.abs(lv.currentTime-want)>(player.paused?.04:.25))lv.currentTime=want;
-    if(player.paused){if(!lv.paused)lv.pause();}else if(lv.paused)lv.play().catch(()=>{});}
-  function loop(){sync();raf=$('player').paused?null:requestAnimationFrame(loop);}
+    const on=transportPlaying(),moving=on&&(pendingSeek||player.seeking);
+    if(!moving&&lv.readyState>=1&&Math.abs(lv.currentTime-want)>(on?.25:.04))lv.currentTime=want;
+    if(!on){if(!lv.paused)lv.pause();}else if(lv.paused)lv.play().catch(()=>{});}
+  function loop(){sync();raf=transportPlaying()?requestAnimationFrame(loop):null;}
   for(const ev of ['play','seeked','timeupdate','pause'])$('player').addEventListener(ev,()=>{if(!raf){raf=requestAnimationFrame(loop);}});
   window.syncLayerPreview=sync;
 })();
