@@ -43,15 +43,15 @@ window.editorOps={splitHere,trimHead,trimTail};   // 편집 채팅에서 사용
 bind('ed-copy','click',copyClips);bind('ed-paste','click',pasteClips);
 bind('ed-split','click',splitHere);bind('ed-trim-head','click',trimHead);bind('ed-trim-tail','click',trimTail);bind('ed-delete','click',removeSelected);bind('ed-dup','click',duplicate);
 
-// 클릭: 선택 + 클릭한 위치로 이동(Shift: 여러 개 선택)
+// 클릭: 선택 + 클릭한 위치로 이동(Shift·Ctrl: 여러 개 선택)
 track().addEventListener('click',e=>{
   if(e.target.closest('.trim'))return;
   if(justDragged){justDragged=false;e.stopImmediatePropagation();e.preventDefault();return;}
   const b=e.target.closest('[data-clip]');if(!b)return;e.stopImmediatePropagation();const i=+b.dataset.clip;
-  if(e.shiftKey){if(editMulti.has(i))editMulti.delete(i);else editMulti.add(i);if(!editMulti.has(selected))editMulti.add(selected);draw();return;}
+  if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer){layerSel.add(selectedLayer);selectedLayer=null;}if(!editMulti.size&&!layerSel.size&&selected!==null&&selected!==i)editMulti.add(selected);if(editMulti.has(i))editMulti.delete(i);else editMulti.add(i);focusLayer=false;draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기
   editMulti.clear();layerSel.clear();focusLayer=false;selectedLayer=null;
   const c=project.state.clips[i],r=b.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),at=snap(c.start+(c.end-c.start)*f);
-  if(tool==='blade'&&at>c.start+frame()/2&&at<c.end-frame()/2){hideCut();
+  if(tool==='blade'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&at>c.start+frame()/2&&at<c.end-frame()/2){hideCut();
     mutate(s=>{const old=s.clips[i];s.clips.splice(i,1,{...old,end:at},{...clone(old),id:uuid(),start:at});})
       .then(()=>{selectClip(i+1,false);}).catch(error=>toast(error.message));return;}
   $('player').pause();selectClip(i,false);setSource('/api/assets/'+c.asset_id+'/video',at,false);
@@ -401,6 +401,7 @@ window.addEventListener('pointerup',e=>{
 function showLayer(id){requestAnimationFrame(()=>{const el=layerBox.querySelector(`[data-layer="${id}"]`);if(!el)return;const r=el.getBoundingClientRect(),w=wrap.getBoundingClientRect();
   if(r.bottom>w.bottom)wrap.scrollTop+=r.bottom-w.bottom+8;else if(r.top<w.top)wrap.scrollTop-=w.top-r.top+8;});}
 function layerClick(l,e){
+  if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer&&selectedLayer!==l.id)layerSel.add(selectedLayer);selectedLayer=null;layerSel.has(l.id)?layerSel.delete(l.id):layerSel.add(l.id);focusLayer=!editMulti.size;layout();draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기(구간과 섞어도 됨)
   const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
     return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:snap(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}

@@ -93,11 +93,12 @@ function followClips(old,next){
     const e=F(na.at+lenOf(na));if(nb.at<e-EP&&nb.at>=na.at){nb.at=e;changed++;}}
   // 마지막 안전장치: 이번에 따라 움직인 레이어가 같은 줄의 다른 레이어와 겹치면 빈 줄로 옮긴다(캡컷처럼 겹친 소리는 다른 줄로)
   const keptIds=new Set((next.layers||[]).filter(l=>{const p=(old.layers||[]).find(x=>x.id===l.id);return !p||!same(p,l);}).map(l=>l.id));
-  const LEN=l=>(l.end-l.start)/(l.speed||1),hit=(a,b)=>a!==b&&a.track===b.track&&a.at<b.at+LEN(b)-1e-3&&b.at<a.at+LEN(a)-1e-3;
+  const LEN=l=>(l.end-l.start)/(l.speed||1),hit=(a,b)=>a!==b&&a.track===b.track&&a.at<b.at+LEN(b)-0.6/f&&b.at<a.at+LEN(a)-0.6/f;   // 한 프레임보다 작은 맞닿음은 겹침으로 보지 않는다(이어진 소리가 다른 줄로 튀지 않게)
   let stuck=0;const order=out.slice().sort((a,b)=>(keptIds.has(b.id)?1:0)-(keptIds.has(a.id)?1:0)||a.at-b.at),placed=[];
   for(const l of order){if(placed.some(x=>hit(x,l))){const MAXT=5;let k0=null;for(let d=1;d<=MAXT*2&&k0===null;d++){const k=l.track+(d%2?Math.ceil(d/2):-Math.ceil(d/2));if(k<1||k>MAXT)continue;if(!placed.some(x=>hit(x,{...l,track:k})))k0=k;}
       if(k0!==null){l.track=k0;changed++;}else stuck++;}placed.push(l);}
-  if(stuck)setTimeout(()=>toast(`다섯 줄이 모두 차서 소리 ${stuck}개가 겹쳐 있어요. 겹친 곳을 정리해 주세요.`),300);
+  const OL=old.layers||[];let before=0;for(const a of OL)for(const b of OL)if(a.id<b.id&&hit(a,b))before++;   // 원래부터 겹쳐 있던 것은 알리지 않는다
+  if(stuck>before)setTimeout(()=>toast(`다섯 줄이 모두 차서 소리 ${stuck-before}개가 겹쳐 있어요. 겹친 곳을 정리해 주세요.`),300);
   next.layers=out;return changed;}
 function mutate(fn, track=true, follow=true){
   saving++;
