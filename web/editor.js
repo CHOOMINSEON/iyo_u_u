@@ -493,7 +493,8 @@ function resolvePending(){
 // 재생 위치 표시선(모든 줄을 가로지름)
 function playheadX(){const h=playhead();if(!h)return null;let off=0;for(let i=0;i<h.index;i++){const c=project.state.clips[i];off+=clipLen(c);}
   const c=project.state.clips[h.index];return (off+(h.time-c.start)/clipSpeed(c))*pps();}
-function drawPlayhead(){const el=lineHead,x=playheadX();if(x===null){el.classList.add('hidden');return;}el.style.left=x+'px';el.style.top=wrap.scrollTop+'px';el.style.height=wrap.clientHeight+'px';el.classList.remove('hidden');}
+function drawPlayhead(){const el=lineHead,x=window.__holdT!=null?window.__holdT*pps():playheadX();   // 옆 버튼을 꾹 누르는 중엔 그 위치
+if(x===null){el.classList.add('hidden');return;}el.style.left=x+'px';el.style.top=wrap.scrollTop+'px';el.style.height=wrap.clientHeight+'px';el.classList.remove('hidden');}
 $('player').addEventListener('timeupdate',drawPlayhead);$('player').addEventListener('seeked',drawPlayhead);
 // 재생 중에는 매 프레임 선을 옮기고, 화면 밖으로 나가면 따라 스크롤한다.
 let phLoop=0;function phTick(){const p=$('player');clipBoundary();drawPlayhead();
@@ -501,11 +502,25 @@ let phLoop=0;function phTick(){const p=$('player');clipBoundary();drawPlayhead()
   phLoop=p.paused?0:requestAnimationFrame(phTick);}
 $('player').addEventListener('play',()=>{if(!phLoop)phLoop=requestAnimationFrame(phTick);});
 
-// 마우스 옆 버튼(G4=뒤로, G5=앞으로): 브라우저 뒤로·앞으로 가기 대신 이전·다음 컷으로 재생선을 옮긴다(↑·↓와 같음)
-const sideBtn=e=>e.button===3||e.button===4;
-document.addEventListener('mousedown',e=>{if(!sideBtn(e))return;e.preventDefault();
-  if(project?.state.clips.length)try{window.timelineJump(e.button===3?-1:1);}catch(error){toast(error.message);}},true);
-['mouseup','auxclick'].forEach(t=>document.addEventListener(t,e=>{if(sideBtn(e))e.preventDefault();},true));
+// 마우스 옆 버튼(G4=뒤로, G5=앞으로): 브라우저 뒤로·앞으로 가기 대신 재생선을 옮긴다.
+// 짧게 누르면 이전·다음 컷으로 한 칸(↑·↓와 같음), 꾹 누르고 있으면 그 방향으로 계속 미끄러지듯 이동(길게 누를수록 빨라짐)
+const sideBtn=e=>e.button===3||e.button===4;let hold=null;
+function holdStop(){window.__holdT=null;if(!hold)return;clearTimeout(hold.timer);clearTimeout(hold.raf);hold=null;}
+function holdStep(now){const h=hold;if(!h)return;const dt=Math.min(.25,(now-h.last)/1000);h.last=now;
+  const held=(now-h.start)/1000,px=Math.min(2500,500+held*1000);   // 화면 기준 초당 500px → 최대 2500px
+  h.t=Math.max(0,Math.min(editedLength(),h.t+h.dir*px/pps()*dt));
+  // 재생선은 매 화면 바로 옮기고, 미리보기 화면은 0.2초마다만 바꾼다(너무 자주 바꾸면 영상이 따라오지 못해 멈춘 것처럼 보임)
+  if(now-h.seek>200){h.seek=now;seekTo(h.t);}
+  window.__holdT=h.t;const x=h.t*pps();drawPlayhead();if(x>wrap.scrollLeft+wrap.clientWidth-60)wrap.scrollLeft=x-wrap.clientWidth+60;else if(x<wrap.scrollLeft+30)wrap.scrollLeft=Math.max(0,x-30);
+  if((h.dir>0&&h.t>=editedLength())||(h.dir<0&&h.t<=0)){const t=h.t;holdStop();seekTo(t);return;}
+  h.raf=setTimeout(()=>holdStep(performance.now()),16);}
+document.addEventListener('mousedown',e=>{if(!sideBtn(e))return;e.preventDefault();holdStop();
+  if(!project?.state.clips.length)return;const dir=e.button===3?-1:1;
+  hold={dir,timer:setTimeout(()=>{if(!hold)return;let t=0;try{t=editedPosition();}catch{}const now=performance.now();Object.assign(hold,{t,start:now,last:now,seek:0});hold.raf=setTimeout(()=>holdStep(performance.now()),16);},350)};
+  try{window.timelineJump(dir);}catch(error){toast(error.message);}},true);
+document.addEventListener('mouseup',e=>{if(!sideBtn(e))return;e.preventDefault();const t=hold?.t;holdStop();if(t!==undefined)seekTo(t);},true);
+document.addEventListener('auxclick',e=>{if(sideBtn(e))e.preventDefault();},true);
+window.addEventListener('blur',holdStop);
 window.addEventListener('popstate',()=>{if(project)window.history.pushState(null,'',location.href);});   // 혹시 넘어가도 편집 화면을 떠나지 않게
 window.history.pushState(null,'',location.href);
 
