@@ -93,6 +93,8 @@ async def security(request, call_next):
     response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     if request.url.path.startswith('/api/'):
         response.headers['Cache-Control'] = 'no-store'
+    elif request.url.path == '/' or request.url.path.endswith(('.js', '.css', '.html')):
+        response.headers['Cache-Control'] = 'no-cache'   # 업데이트 뒤 예전 화면 코드가 남지 않게 매번 확인
     return response
 
 

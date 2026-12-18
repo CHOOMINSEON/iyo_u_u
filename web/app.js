@@ -44,7 +44,7 @@ window.linkOn=()=>localStorage.getItem('studio-link')!=='0';
 function followClips(old,next){
   const fresh=new Set(next._fresh||[]);delete next._fresh;   // 레이어에서 올린 구간처럼 '새 화면'인 구간: 다른 구간의 소리를 복사해 오지 않는다
   if(!window.linkOn())return 0;
-  const f=next.fps||30,F=v=>Math.round(v*f)/f,EP=1e-6;
+  const f=next.fps||30,F=v=>Math.round(v*1e5)/1e5,EP=1e-6;   // 위치는 프레임으로 반올림하지 않는다(배속 조각 끝이 프레임 사이에 있어도 붙은 채로, 안 바뀐 레이어가 0.007초씩 밀리지 않게)
   const list=st=>{const out=[];let o=0;for(const c of st.clips||[]){const len=clipLen(c);out.push({c,o,len});o+=len;}return {out,total:o};};
   const A=list(old),B=list(next),oldIds=new Set((old.clips||[]).map(c=>c.id));
   const same=(a,b)=>a&&b&&a.at===b.at&&a.track===b.track&&a.start===b.start&&a.end===b.end&&(a.speed||1)===(b.speed||1);
@@ -83,14 +83,14 @@ function followClips(old,next){
     pieces.sort((a,b)=>a.x-b.x);const merged=[];
     for(const q of pieces){const m=merged[merged.length-1];if(m&&Math.abs(m.x+(m.u1-m.u0)/ls-q.x)<2e-3&&Math.abs(m.u1-q.u0)<2e-3)m.u1=q.u1;else merged.push({...q});}
     const keep=merged.map(q=>({x:F(Math.max(0,q.x)),u0:F(q.u0),u1:F(q.u1)})).filter(q=>q.u1-q.u0>=1/f-EP);
-    const unchanged=keep.length===1&&Math.abs(keep[0].x-l.at)<EP&&Math.abs(keep[0].u0-l.start)<EP&&Math.abs(keep[0].u1-l.end)<EP;
+    const unchanged=keep.length===1&&Math.abs(keep[0].x-l.at)<1e-4&&Math.abs(keep[0].u0-l.start)<1e-4&&Math.abs(keep[0].u1-l.end)<1e-4;
     if(unchanged){out.push(l);continue;}
     changed++;keep.forEach((q,i)=>out.push({...clone(l),id:i?uuid():l.id,at:q.x,start:q.u0,end:q.u1}));}
   // 원래 바로 이어 붙어 있던 같은 줄 조각(한 문장)이 서로 겹치게 되면 뒤 조각을 앞 조각 끝으로 민다
   const ol=(old.layers||[]),lenOf=l=>(l.end-l.start)/(l.speed||1);
   for(const a of ol)for(const b of ol){if(a===b||a.track!==b.track||Math.abs(a.at+lenOf(a)-b.at)>1.5/f)continue;
     const na=out.find(x=>x.id===a.id),nb=out.find(x=>x.id===b.id);if(!na||!nb||na.track!==nb.track)continue;
-    const e=F(na.at+lenOf(na));if(nb.at<e-EP&&nb.at>=na.at){nb.at=e;changed++;}}
+    const e=F(na.at+lenOf(na));if(nb.at<e-1e-4&&nb.at>=na.at){nb.at=e;changed++;}}
   // 마지막 안전장치: 이번에 따라 움직인 레이어가 같은 줄의 다른 레이어와 겹치면 빈 줄로 옮긴다(캡컷처럼 겹친 소리는 다른 줄로)
   const keptIds=new Set((next.layers||[]).filter(l=>{const p=(old.layers||[]).find(x=>x.id===l.id);return !p||!same(p,l);}).map(l=>l.id));
   const LEN=l=>(l.end-l.start)/(l.speed||1),hit=(a,b)=>a!==b&&a.track===b.track&&a.at<b.at+LEN(b)-0.6/f&&b.at<a.at+LEN(a)-0.6/f;   // 한 프레임보다 작은 맞닿음은 겹침으로 보지 않는다(이어진 소리가 다른 줄로 튀지 않게)

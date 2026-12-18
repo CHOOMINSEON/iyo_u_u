@@ -30,7 +30,8 @@ function duplicate(){const i=selected;if(!project?.state.clips[i])throw Error('�
 // 복사·잘라내기·붙여넣기: 선택한 구간(Shift+클릭으로 여러 개)을 복사해 선택한 구간 뒤에 붙인다.
 let clipBuffer=[];
 function chosen(){const set=editMulti.size?[...editMulti].sort((a,b)=>a-b):[selected];const clips=set.map(i=>project?.state.clips[i]).filter(Boolean);if(!clips.length)throw Error('복사할 구간을 선택해 주세요.');return {set,clips};}
-function copyClips(){const {clips}=chosen();clipBuffer=clips.map(c=>clone(c));toast(`구간 ${clipBuffer.length}개를 복사했어요. Ctrl+V로 붙여넣어요.`);}
+window.clearClipBuffer=()=>{clipBuffer=[];};
+function copyClips(){const {clips}=chosen();clipBuffer=clips.map(c=>clone(c));window.layerOps?.forgetBuffer();toast(`구간 ${clipBuffer.length}개를 복사했어요. Ctrl+V로 붙여넣어요.`);}
 function cutClips(){copyClips();return removeSelected();}
 function pasteClips(){
   if(!clipBuffer.length)throw Error('복사한 구간이 없어요. 구간을 선택하고 Ctrl+C를 눌러 주세요.');
@@ -40,8 +41,10 @@ function pasteClips(){
   return mutate(s=>s.clips.splice(at,0,...clipBuffer.map(c=>({...clone(c),id:uuid()})))).then(()=>{editMulti.clear();selectClip(Math.min(at+n-1,project.state.clips.length-1),false);toast(`구간 ${n}개를 붙여넣었어요.`);});
 }
 window.editorOps={splitHere,trimHead,trimTail};   // 편집 채팅에서 사용
-bind('ed-copy','click',copyClips);bind('ed-paste','click',pasteClips);
-bind('ed-split','click',splitHere);bind('ed-trim-head','click',trimHead);bind('ed-trim-tail','click',trimTail);bind('ed-delete','click',removeSelected);bind('ed-dup','click',duplicate);
+// 도구 버튼도 단축키와 똑같이: 소리 조각을 골랐으면 그 조각에, 아니면 영상 구간에
+bind('ed-copy','click',()=>window.layerOps.copy()||copyClips());bind('ed-paste','click',()=>window.layerOps.paste()??pasteClips());
+bind('ed-split','click',()=>window.layerCut('e')??splitHere());bind('ed-trim-head','click',()=>window.layerCut('q')??trimHead());bind('ed-trim-tail','click',()=>window.layerCut('w')??trimTail());
+bind('ed-delete','click',()=>window.deleteChosen());bind('ed-dup','click',()=>window.layerOps.dup()??duplicate());
 
 // 클릭: 선택 + 클릭한 위치로 이동(Shift·Ctrl: 여러 개 선택)
 track().addEventListener('click',e=>{
@@ -203,8 +206,10 @@ window.timelineScroll=dir=>{wrap.scrollLeft+=dir*wrap.clientWidth*.12;};
 // 재생헤드가 화면 밖이면 보이게 넘겨 준다
 function keepVisible(){const x=playheadX();if(x===null)return;if(x<wrap.scrollLeft+20||x>wrap.scrollLeft+wrap.clientWidth-40)wrap.scrollLeft=Math.max(0,x-wrap.clientWidth/2);}
 window.timelineKeepVisible=keepVisible;
-window.timelineNudge=(dt)=>{const x=playheadX(),t=x===null?0:x/pps();seekTo(Math.max(0,t+dt));requestAnimationFrame(keepVisible);setTimeout(keepVisible,120);};
-window.timelineJump=(dir)=>{const x=playheadX(),t=x===null?0:x/pps(),edges=[0];let off=0;for(const c of project.state.clips){off+=clipLen(c);edges.push(off);}
+// 키를 꾹 눌러 연달아 옮길 때 영상이 아직 바뀌는 중이면(다음 구간 불러오는 중) 방금 보낸 위치를 기준으로 삼는다(0초로 튀지 않게)
+let pendT=null;window.headTime=()=>{if(pendT&&Date.now()<pendT.until&&$('player').paused)return pendT.t;const x=playheadX();return x===null?0:x/pps();};
+window.timelineNudge=(dt)=>{const t=window.headTime();seekTo(Math.max(0,t+dt));requestAnimationFrame(keepVisible);setTimeout(keepVisible,120);};
+window.timelineJump=(dir)=>{const t=window.headTime(),edges=[0];let off=0;for(const c of project.state.clips){off+=clipLen(c);edges.push(off);}
   const e=dir<0?[...edges].reverse().find(v=>v<t-1e-3):edges.find(v=>v>t+1e-3);if(e===undefined)return;seekTo(Math.min(e,off-frame()/2));requestAnimationFrame(keepVisible);setTimeout(keepVisible,120);};
 wrap.addEventListener('scroll',()=>requestAnimationFrame(()=>{drawRuler();paint();drawPlayhead();}));
 
@@ -247,7 +252,7 @@ function drawRuler(){
 }
 // 재생헤드: 눈금자·빈 곳을 누르면 그 화면에서 멈추고, 누른 채 끌면 따라가며 보여준다(스페이스바로 재생).
 function seekTo(t){
-  const p=$('player');p.pause();
+  const p=$('player');p.pause();pendT={t,until:Date.now()+700};
   if(rendered){p.currentTime=Math.min(t,(p.duration||t+1)-.01);drawPlayhead();return;}
   let off=0;const clips=project?.state.clips||[];
   for(let i=0;i<clips.length;i++){const c=clips[i],len=clipLen(c);if(t<off+len||i===clips.length-1){
@@ -406,9 +411,36 @@ function layerClick(l,e){
   if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer&&selectedLayer!==l.id)layerSel.add(selectedLayer);selectedLayer=null;layerSel.has(l.id)?layerSel.delete(l.id):layerSel.add(l.id);focusLayer=!editMulti.size;layout();draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기(구간과 섞어도 됨)
   const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
-    return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:snap(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
+    return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:R5(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
   editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();seekTo(t);draw();
 }
+// Q·W·E를 소리 줄(레이어)에도: 선택한 레이어(여러 개면 재생선이 걸친 것 모두)를 재생선 자리에서 자르기·앞 삭제·뒤 삭제
+function layerTargets(){const ids=selectedLayer&&focusLayer?[selectedLayer]:[...layerSel];if(!ids.length)return null;
+  const t=window.headTime(),hit=layers().filter(l=>ids.includes(l.id)&&t>l.at+frame()/2&&t<l.at+layerLen(l)-frame()/2);
+  if(!hit.length)throw Error('재생선이 선택한 소리 조각 위에 있어야 해요. 조각 안으로 재생선을 옮겨 주세요.');return {t,ids:hit.map(l=>l.id)};}
+function layerCut(kind){const g=layerTargets();if(!g)return null;let last=null;
+  return mutate(s=>{for(const id of g.ids){const i=s.layers.findIndex(x=>x.id===id);if(i<0)continue;const l=s.layers[i],sp=layerSpeed(l),src=snap(l.start+(g.t-l.at)*sp),at=R5(l.at+(src-l.start)/sp);   // 원본 자리는 프레임에(서버와 같게), 놓인 자리는 거기서 계산해 앞뒤 조각이 딱 붙게
+    if(src<=l.start||src>=l.end)continue;
+    if(kind==='e'){const right={...clone(l),id:uuid(),start:src,at};l.end=src;s.layers.splice(i+1,0,right);last=right.id;}
+    else if(kind==='q'){l.start=src;l.at=at;last=l.id;}else{l.end=src;last=l.id;}}
+    if(g.ids.length===1&&last){selectedLayer=last;focusLayer=true;}}).then(()=>{seekTo(g.t);layout();draw();});}   // 재생선은 그 자리에 그대로
+window.layerCut=layerCut;
+// 소리 조각(레이어) 복사·잘라내기·붙여넣기·복제: 소리 조각을 골랐으면 영상 구간 대신 그 조각을 다룬다
+let layerBuffer=null;
+function chosenLayers(){if(editMulti.size)return null;const ids=selectedLayer&&focusLayer?[selectedLayer]:[...layerSel];const L=layers().filter(l=>ids.includes(l.id));return L.length?L:null;}
+function copyLayers(){const L=chosenLayers();if(!L)return false;const t0=Math.min(...L.map(l=>l.at));layerBuffer=L.map(l=>({...clone(l),at:R5(l.at-t0)}));window.clearClipBuffer?.();
+  toast(`소리 조각 ${L.length}개를 복사했어요. 재생선 자리에 Ctrl+V로 붙여넣어요.`);return true;}
+function dropLayers(ids){selectedLayer=null;focusLayer=false;layerSel.clear();return mutate(s=>{s.layers=(s.layers||[]).filter(l=>!ids.includes(l.id));});}
+function placeLayers(items,msg){const ids=[];
+  return mutate(s=>{s.layers=s.layers||[];for(const b of items){const k=freeTrack(b.track,b.at,layerLen(b),null,s.layers);if(k===null)throw Error('붙일 빈 줄이 없어요. 줄을 비우고 다시 해 주세요.');const n={...clone(b),id:uuid(),track:k};s.layers.push(n);ids.push(n.id);}
+    layerSel.clear();editMulti.clear();if(ids.length===1){selectedLayer=ids[0];focusLayer=true;}else{selectedLayer=null;ids.forEach(i=>layerSel.add(i));focusLayer=true;}}).then(()=>{layout();draw();toast(msg(ids.length));});}
+window.layerOps={
+  copy:copyLayers,
+  cut(){const L=chosenLayers();if(!L)return null;copyLayers();return dropLayers(L.map(l=>l.id)).then(()=>toast(`소리 조각 ${L.length}개를 잘라냈어요. Ctrl+V로 붙여넣어요.`));},
+  paste(){if(!layerBuffer)return null;const t=window.headTime();return placeLayers(layerBuffer.map(b=>({...b,at:R5(t+b.at)})),n=>`소리 조각 ${n}개를 붙여넣었어요.`);},
+  dup(){const L=chosenLayers();if(!L)return null;const t1=Math.max(...L.map(l=>l.at+layerLen(l))),t0=Math.min(...L.map(l=>l.at));return placeLayers(L.map(l=>({...l,at:R5(l.at+(t1-t0))})),n=>`소리 조각 ${n}개를 복제했어요.`);},
+  forgetBuffer(){layerBuffer=null;}};
+window.deleteChosen=()=>(editMulti.size>1||layerSel.size)?removeMany():focusLayer&&selectedLayer?removeLayer():removeSelected();
 function removeLayer(){if(!selectedLayer)throw Error('삭제할 레이어를 선택해 주세요.');const id=selectedLayer;selectedLayer=null;focusLayer=false;return mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);});}
 
 // 오른쪽 클릭 메뉴(캡컷처럼): 레이어 줄의 간격 채우기·모든 간격 채우기
@@ -543,18 +575,16 @@ document.addEventListener('keydown',e=>{
   if(ctrl&&key.toLowerCase()==='z')return run(()=>$(e.shiftKey?'redo':'undo').click());
   if(ctrl&&key.toLowerCase()==='y')return run(()=>$('redo').click());
   if(ctrl&&key.toLowerCase()==='a')return run(selectAll);
-  if(ctrl&&key.toLowerCase()==='d')return run(duplicate);
-  if(ctrl&&key.toLowerCase()==='c')return run(copyClips);
-  if(ctrl&&key.toLowerCase()==='x')return run(cutClips);
-  if(ctrl&&key.toLowerCase()==='v')return run(pasteClips);
+  if(ctrl&&key.toLowerCase()==='d')return run(()=>window.layerOps.dup()??duplicate());
+  if(ctrl&&key.toLowerCase()==='c')return run(()=>window.layerOps.copy()||copyClips());
+  if(ctrl&&key.toLowerCase()==='x')return run(()=>window.layerOps.cut()??cutClips());
+  if(ctrl&&key.toLowerCase()==='v')return run(()=>window.layerOps.paste()??pasteClips());
   if(ctrl||e.altKey)return;
   if(key==='b')return run(()=>setTool('blade'));
   if(key==='a')return run(()=>setTool('select'));
-  if(key==='e')return run(splitHere);
-  if(key==='q')return run(trimHead);
-  if(key==='w')return run(trimTail);
+  if(key==='e'||key==='q'||key==='w')return run(()=>window.layerCut(key)??(key==='e'?splitHere():key==='q'?trimHead():trimTail()));   // 소리 조각을 골랐으면 그 조각, 아니면 영상 구간
   if(key==='Escape'&&(editMulti.size||layerSel.size||selectedLayer))return run(()=>{editMulti.clear();layerSel.clear();selectedLayer=null;focusLayer=false;draw();});   // Esc: 선택 풀기
-  if(key==='Delete'||key==='Backspace')return run(()=>(editMulti.size>1||layerSel.size)?removeMany():focusLayer&&selectedLayer?removeLayer():removeSelected());
+  if(key==='Delete'||key==='Backspace')return run(()=>window.deleteChosen());
   if(key===' ')return run(()=>{if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
   if(key==='ArrowLeft'||key==='ArrowRight')return run(()=>window.timelineNudge((key==='ArrowLeft'?-1:1)*(e.shiftKey?1:frame())));
   if(key===','||key==='.'||key==='<'||key==='>')return run(()=>window.timelineNudge((key===','||key==='<'?-1:1)*(e.shiftKey?1:frame())));
