@@ -11,14 +11,15 @@ def state(**layer):
     return {'clips': [{'id': 'c', 'asset_id': 'v', 'start': 0, 'end': 10}], 'layers': [{**base, **layer}]}
 
 
-def test_valid_layers_are_frame_aligned():
-    # 원본 구간(start·end)은 프레임에 맞추고, 놓는 위치(at)는 배속 조각 끝에 딱 붙도록 반올림하지 않는다
-    s = timeline.validate_state(state(at=2.0101, start=1.01), ASSETS)
-    assert s['layers'][0]['start'] == pytest.approx(1.0)
+def test_valid_layers_are_cut_on_hundredths():
+    # 원본 구간(start·end)은 0.01초 단위(싱크 맞추기), 프레임 경계 값은 그대로, 놓는 위치(at)는 반올림하지 않는다
+    s = timeline.validate_state(state(at=2.0101, start=1.0123), ASSETS)
+    assert s['layers'][0]['start'] == pytest.approx(1.01)
+    assert timeline.validate_state(state(start=3.266666666, end=5), ASSETS)['layers'][0]['start'] == pytest.approx(98 / 30)
     assert s['layers'][0]['at'] == pytest.approx(2.0101)
 
 
-@pytest.mark.parametrize('bad', [{'track': 0}, {'track': 6}, {'end': 11}, {'at': -1}, {'asset_id': 'x'}, {'volume': 3}])
+@pytest.mark.parametrize('bad', [{'track': 0}, {'track': 6}, {'end': 11}, {'at': -1}, {'asset_id': 'x'}, {'volume': 41}])
 def test_invalid_layers_are_rejected(bad):
     with pytest.raises(ValueError):
         timeline.validate_state(state(**bad), ASSETS)
@@ -85,7 +86,9 @@ def test_main_clip_volume_is_validated():
     s = state()
     s['clips'][0]['volume'] = 1.5
     assert timeline.validate_state(s, ASSETS)['clips'][0]['volume'] == 1.5
-    s['clips'][0]['volume'] = 2.5
+    s['clips'][0]['volume'] = 12.5   # 작게 녹음된 소리는 크게 키울 수 있다
+    assert timeline.validate_state(s, ASSETS)['clips'][0]['volume'] == 12.5
+    s['clips'][0]['volume'] = 41
     with pytest.raises(ValueError):
         timeline.validate_state(s, ASSETS)
 

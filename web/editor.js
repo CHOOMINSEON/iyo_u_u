@@ -2,7 +2,7 @@
    타임라인 편집: 드래그 순서 변경, 양끝 끌어서 길이 조절, 재생 위치에서 자르기, 단축키. app.js의 전역(project, mutate, selected…)을 사용한다. */
 const editMulti=new Set();
 (function(){
-const FPS=()=>project?.state.fps||30,frame=()=>1/FPS(),snap=t=>Math.round(t*FPS())/FPS();
+const FPS=()=>project?.state.fps||30,frame=()=>1/FPS(),snap=t=>Math.round(t*100)/100;   // 컷은 0.01초 단위(싱크 맞추기용)
 const track=()=>$('timeline-track');
 let dragFrom=null,trimming=null;
 
@@ -664,7 +664,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
   // 속도 막대와 같은 모양: 10% 단위 막대, −·+는 10%씩, 숫자를 두 번 누르면 100%로.
   const box=document.createElement('div');box.className='layer-speed speed-bar vol-bar';box.title='선택한 구간·오디오 소리 크기 (100% = 원래 크기, 최대 200%). 막대를 끌거나 −·+로 10%씩. 숫자를 두 번 누르면 100%';
-  box.innerHTML='<span id="vol-target">소리</span><button type="button" class="sp-step" data-d="-1" aria-label="10% 작게">−</button><input id="layer-volume" type="range" min="0" max="2" step="0.1" value="1" disabled aria-label="소리 크기"><button type="button" class="sp-step" data-d="1" aria-label="10% 크게">+</button><b id="vol-val">100%</b>';
+  box.innerHTML='<span id="vol-target">소리</span><button type="button" class="sp-step" data-d="-1" aria-label="10% 작게">−</button><input id="layer-volume" type="range" min="0" max="2" step="0.1" value="1" disabled aria-label="소리 크기"><button type="button" class="sp-step" data-d="1" aria-label="10% 크게">+</button><b id="vol-val">100%</b><button type="button" id="vol-auto" class="sp-auto" title="고른 구간·소리 조각마다 원본 소리 크기를 재서, 작게 녹음된 소리를 잘 들리게 자동으로 키워요(최대 4000%)">자동</button>';
   (row.querySelector('.bars-stack')||row.appendChild(Object.assign(document.createElement('div'),{className:'bars-stack'}))).appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#vol-target'),val=box.querySelector('#vol-val');
   const R1=v=>Math.round(v*10)/10;let cur=1;
   const show=v=>{val.textContent=Math.round(v*100)+'%';val.classList.toggle('changed',Math.abs(v-1)>1e-9);};
@@ -674,7 +674,10 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   function refresh(){if(sel.dataset.drag)return;const t=target();sel.disabled=!t;box.querySelectorAll('.sp-step').forEach(b=>b.disabled=!t);
     const n=editMulti.size+layerSel.size;lab.textContent=n>1?`소리 (${n}개)`:'소리';
     cur=t?+(t.item.volume??1):1;sel.value=String(cur);show(cur);}
-  function apply(v){const t=target();if(!t)return;v=Math.min(2,Math.max(0,R1(v)));
+  function picked(){const t=target();if(!t)return null;
+    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'&&!layerSel.size?[t.item.id]:[]);
+    const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);return {cids,lids};}
+  function apply(v){const t=target();if(!t)return;v=Math.min(40,Math.max(0,R1(v)));
     const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'&&!layerSel.size?[t.item.id]:[]);
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
     cur=v;sel.value=String(v);show(v);
@@ -683,7 +686,17 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   sel.addEventListener('pointerdown',()=>{sel.dataset.drag='1';});sel.addEventListener('pointerup',()=>setTimeout(()=>delete sel.dataset.drag,60));
   sel.addEventListener('input',()=>show(+sel.value));
   sel.addEventListener('change',()=>{delete sel.dataset.drag;const v=R1(+sel.value);if(Math.abs(v-cur)>1e-9)apply(v);});
-  box.querySelectorAll('.sp-step').forEach(b=>b.addEventListener('click',()=>{const base=Math.abs(cur-R1(cur))<1e-9?cur:(+b.dataset.d>0?Math.floor(cur*10)/10:Math.ceil(cur*10)/10);const v=R1(base+ +b.dataset.d*.1);if(v<0||v>2)return;apply(v);}));
+  box.querySelectorAll('.sp-step').forEach(b=>b.addEventListener('click',()=>{const base=Math.abs(cur-R1(cur))<1e-9?cur:(+b.dataset.d>0?Math.floor(cur*10)/10:Math.ceil(cur*10)/10);const step=base>=2&&+b.dataset.d>0||base>2?.5:.1;const v=R1(base+ +b.dataset.d*step);if(v<0||v>40)return;apply(v);}));   // 200% 위는 50%씩(최대 4000%)
+  // 자동: 고른 것마다 그 구간 원본 파형(초당 10개 최고값)을 보고, 대부분이 잘 들리게(상위 5% 값 → 50%) 키우되 가장 큰 소리가 넘치지 않게(최고값 → 85%) 맞춘다.
+  const peaksCache=new Map();
+  async function peaksOf(id){if(!peaksCache.has(id))peaksCache.set(id,fetch('/api/assets/'+id+'/peaks',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('파형을 못 읽었어요.');return r.json();}).catch(e=>{peaksCache.delete(id);throw e;}));return peaksCache.get(id);}
+  function autoGain(pk,start,end){const rate=pk.rate||10,a=Math.max(0,Math.floor(start*rate)),b=Math.min(pk.peaks.length,Math.ceil(end*rate));const v=pk.peaks.slice(a,b).filter(x=>x>0).sort((x,y)=>x-y);if(!v.length)return null;
+    const p95=v[Math.min(v.length-1,Math.floor(v.length*.95))],max=v[v.length-1];return Math.min(40,Math.max(1,Math.min(.5/p95,.85/max)));}
+  box.querySelector('#vol-auto').addEventListener('click',async()=>{const g=picked();if(!g)return;const items=[...project.state.clips.filter(c=>g.cids.includes(c.id)),...(project.state.layers||[]).filter(l=>g.lids.includes(l.id))];if(!items.length)return;
+    try{const want=new Map();for(const x of items){const v=autoGain(await peaksOf(x.asset_id),x.start,x.end);if(v)want.set(x.id,Math.round(v*10)/10);}
+      if(!want.size)return toast('고른 곳에 소리가 없어요.');
+      await mutate(s=>{for(const x of [...s.clips,...(s.layers||[])])if(want.has(x.id)){const v=want.get(x.id);if(v===1)delete x.volume;else x.volume=v;}});
+      const vs=[...want.values()];toast(`${want.size}개 소리를 자동으로 맞췄어요 (${Math.round(Math.min(...vs)*100)}%~${Math.round(Math.max(...vs)*100)}%).`);refresh();window.syncLayerPreview?.();}catch(e){toast(e.message);}});
   val.addEventListener('dblclick',()=>{if(target()&&cur!==1)apply(1);});
   sel.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(Arrow|Home$|End$|Page)/.test(e.key))e.stopPropagation();});
   box.addEventListener('pointerup',()=>setTimeout(()=>{if(box.contains(document.activeElement)&&document.activeElement!==sel)document.activeElement.blur();},0));

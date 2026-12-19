@@ -12,7 +12,17 @@ def finite(value):
 
 
 MAX_LAYER_TRACKS = 5   # 기본 줄 1개 + 레이어 5줄 = 6줄
-LAYER_SPEED = (.25, 4)  # 레이어 재생 속도(1 미만 = 슬로우)
+LAYER_SPEED = (.25, 4)
+MAX_VOLUME = 40  # 소리 크기 최대 4000%(아주 작게 녹음된 먹는 소리도 키울 수 있게)
+
+
+def cut_time(value, fps):
+    """컷 시각: 0.01초 단위. 이미 프레임 경계에 있는 값(예전 편집)은 그대로 둔다."""
+    f = round(value * fps) / fps
+    if abs(value - f) < 1e-4:
+        return f
+    return round(value * 100) / 100
+  # 레이어 재생 속도(1 미만 = 슬로우)
 
 
 def layer_speed(layer):
@@ -66,8 +76,8 @@ def validate_state(state, assets):
         if not finite(start) or not finite(end) or start < 0 or end <= start or end > asset['metadata']['duration'] + .001:
             raise ValueError('구간 시작·종료 시간을 원본 범위 안에서 설정해 주세요.')
         # Normalize once, then preview, SRT and render all consume this same frame-aligned timeline.
-        clip['start'] = round(start * fps) / fps
-        clip['end'] = min(round(end * fps) / fps, math.floor(asset['metadata']['duration'] * fps) / fps)
+        clip['start'] = cut_time(start, fps)
+        clip['end'] = min(cut_time(end, fps), math.floor(asset['metadata']['duration'] * 100) / 100)
         if clip['end'] <= clip['start']:
             raise ValueError('유지 구간은 출력 프레임 하나 이상이어야 합니다.')
         speed = clip.get('speed', 1)
@@ -78,8 +88,8 @@ def validate_state(state, assets):
         if not isinstance(clip.get('mute', False), bool):
             raise ValueError('구간 소리 끄기 값이 올바르지 않습니다.')
         volume = clip.get('volume', 1)
-        if not finite(volume) or not 0 <= volume <= 2:
-            raise ValueError('구간 소리 크기는 0~2 사이로 설정해 주세요.')
+        if not finite(volume) or not 0 <= volume <= MAX_VOLUME:
+            raise ValueError('구간 소리 크기는 0~4000% 사이로 설정해 주세요.')
         if not isinstance(clip.get('denoise', False), bool):
             raise ValueError('노이즈 제거 값이 올바르지 않습니다.')
         frame = clip.get('frame', {})
@@ -107,8 +117,8 @@ def validate_state(state, assets):
         if not finite(start) or not finite(end) or not finite(at) or start < 0 or end <= start or at < 0 or at > 6 * 3600 \
                 or end > asset['metadata']['duration'] + .001:
             raise ValueError('레이어 구간의 시간을 원본 범위 안에서 설정해 주세요.')
-        layer['start'] = round(start * fps) / fps
-        layer['end'] = min(round(end * fps) / fps, math.floor(asset['metadata']['duration'] * fps) / fps)
+        layer['start'] = cut_time(start, fps)
+        layer['end'] = min(cut_time(end, fps), math.floor(asset['metadata']['duration'] * 100) / 100)
         # 배속 조각은 끝이 프레임 사이에 오므로, 놓는 위치는 프레임으로 반올림하지 않아야 앞 조각에 빈틈 없이 붙는다
         layer['at'] = round(at, 5)
         if layer['end'] <= layer['start']:
@@ -121,8 +131,8 @@ def validate_state(state, assets):
         if not finite(speed) or not LAYER_SPEED[0] <= speed <= LAYER_SPEED[1]:
             raise ValueError('레이어 속도는 0.25~4배 사이로 설정해 주세요.')
         volume = layer.get('volume', 1)
-        if not finite(volume) or not 0 <= volume <= 2:
-            raise ValueError('레이어 소리 크기는 0~2 사이로 설정해 주세요.')
+        if not finite(volume) or not 0 <= volume <= MAX_VOLUME:
+            raise ValueError('레이어 소리 크기는 0~4000% 사이로 설정해 주세요.')
         if not isinstance(layer.get('denoise', False), bool):
             raise ValueError('노이즈 제거 값이 올바르지 않습니다.')
         if (layer.get('frame') or {}).get('mode', 'fit') not in ['fit', 'fill', 'blur']:
