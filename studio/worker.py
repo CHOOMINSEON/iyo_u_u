@@ -371,6 +371,53 @@ def render(ident, payload):
             'render_signature': timeline.render_signature(state), 'preview': preview, 'speed': speed}
 
 
+def speech_captions(ident, payload):
+    """편집본에서 실제로 들리는 소리(구간·소리 조각·속도·소리 크기 반영)를 인식해 편집 시간 그대로 자막을 만든다."""
+    from . import speech_captions as sc
+    state = payload['state']
+    sig = timeline.signature(state)
+    length = timeline.duration(state['clips'])
+    if length <= 0:
+        raise ValueError('자막을 만들 유지 구간이 없어요.')
+    update(ident, .02, '1/3 · 편집본 소리 만드는 중')
+    out = render(ident, {'state': {**state, 'captions': {'items': []}}, 'preview': True, 'mode': 'full', 'filename': 'caption_audio',
+                         'revision': payload['revision'], 'progress_scale': .55})
+    try:
+        video = DATA / 'exports' / ident / next(f['name'] for f in out['files'] if f['type'] == 'video')
+        work = DATA / 'work' / ident
+        work.mkdir(parents=True, exist_ok=True)
+        wav = work / 'speech.wav'
+        run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-i', video, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav],
+                   work, lambda: is_cancelled(ident))
+        with wave.open(str(wav), 'rb') as audio_file:
+            audio = np.frombuffer(audio_file.readframes(audio_file.getnframes()), dtype='<i2').astype(np.float32) / 32768.
+        check_cancel(ident)
+        # 자막은 편집본 하나(1~2분)만 인식하므로, 설치돼 있으면 가장 정확한 모델을 쓴다(medium: '십원빵'→'시범빵' 오인식 실측).
+        name = 'large-v3' if (DATA / 'models' / 'whisper-large-v3' / 'model.bin').exists() else MODEL_NAME
+        update(ident, .6, f'2/3 · 음성 인식 중 ({name})')
+        vocabulary = (state.get('vocabulary') or '')[:500]
+        words = sc.transcribe(load_model(name), audio, prompt=(KOREAN_CONTEXT + ' ' + vocabulary).strip(), hotwords=vocabulary,
+                              beam=ASR_BEAM, cancelled=lambda: check_cancel(ident))
+    finally:
+        shutil.rmtree(DATA / 'exports' / ident, ignore_errors=True)
+    update(ident, .95, '3/3 · 자막 나누는 중')
+    items = [{**c, 'id': db.uid(), 'source_text': c['text'], 'edited': True, 'reviewed': False, 'review_token': '',
+              'review_reasons': ['인식 신뢰도가 낮은 단어가 있습니다.'] if c['review'] else [], 'review': True}
+             for c in sc.captions_from_words(words, length, payload.get('target', 14))]
+    with db.connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT state,revision FROM projects WHERE id=?', (payload['project_id'],)).fetchone()
+        current = json.loads(row['state'])
+        if timeline.signature(current) != sig:
+            raise ValueError('자막을 만드는 동안 컷이 바뀌었어요. 자막 생성을 다시 눌러 주세요.')
+        current['captions'] = {'signature': sig, 'items': items, 'archived_edits': [], 'engine': timeline.CAPTION_ENGINE, 'source': 'speech'}
+        revision = row['revision'] + 1
+        conn.execute('UPDATE projects SET state=?,revision=?,updated=? WHERE id=?',
+                     (json.dumps(current, ensure_ascii=False), revision, time.time(), payload['project_id']))
+    return {'captions': len(items), 'words': len(words), 'revision': revision,
+            'notice': f'들리는 말로 자막 {len(items)}개를 만들었어요.' if items else '편집본에서 말소리를 찾지 못했어요.'}
+
+
 def auto_cut(ident, payload):
     """Acoustic silence, not speech VAD: keep audible food sounds and music."""
     asset = db.get_asset(payload['asset_id'])
@@ -829,7 +876,7 @@ def loop():
             check_cancel(ident)
             payload = json.loads(row['payload'])
             result = {'ingest': ingest, 'analyze': analyze, 'render': render, 'auto_cut': auto_cut, 'script_edit': edit_script,
-                      'guided_edit': guided_edit}[row['kind']](ident, payload)
+                      'guided_edit': guided_edit, 'speech_captions': speech_captions}[row['kind']](ident, payload)
             check_cancel(ident)
             db.update_job(ident, status='completed', progress=1, message='완료', result=result)
             shutil.rmtree(DATA / 'work' / ident, ignore_errors=True)

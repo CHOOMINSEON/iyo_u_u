@@ -75,4 +75,6 @@ window.prepareCaptionsForExport=async()=>{await save();await saveQueue;const cap
   const todo=caps.filter(c=>c.text.trim()&&!c.reviewed);if(!todo.length)return;
   const old=clone(project.state);project=await api('/projects/'+project.id+'/captions/review',{method:'POST',body:JSON.stringify({revision:project.revision,caption_ids:todo.map(c=>c.id)})});remember(old);draw();};
 render();
+// 자막 만드는 동안(1~3분) 생성 버튼에 진행 중임을 보여 준다
+setInterval(()=>{const b=$('cap-generate');if(!b)return;const busy=!!window.__speechJob;if(b.disabled!==busy){b.disabled=busy;b.textContent=busy?'자막 만드는 중… (1~3분)':'생성';}},400);
 })();

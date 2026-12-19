@@ -1111,6 +1111,23 @@ def captions(ident: str, body: Captions):
     return save(ident, body.revision, state, current['name'])
 
 
+@app.post('/api/projects/{ident}/captions/recognize')
+def recognize_captions(ident: str, body: Captions, request: Request):
+    """편집본에서 들리는 소리를 그대로 인식해 자막을 만든다(소리 조각·음소거·속도를 바꾼 편집도 자막이 나온다)."""
+    current = project(ident)
+    if body.revision != current['revision']:
+        raise HTTPException(409, '최신 편집 버전으로 다시 요청해 주세요.')
+    if not current['state'].get('clips'):
+        raise HTTPException(422, '자막을 만들 유지 구간이 없어요.')
+    setup = getattr(request.app.state, 'desktop_setup', None)
+    if setup and setup.snapshot()['status'] != 'ready':
+        raise HTTPException(503, '자막 모델을 준비하고 있습니다. 상단의 준비 상태를 확인해 주세요.')
+    if not (MODEL_DIR / 'model.bin').exists():
+        raise HTTPException(503, '음성 인식 모델이 준비되지 않았습니다.')
+    return {'job_id': db.job(ident, 'speech_captions', {'project_id': ident, 'revision': current['revision'], 'target': body.target,
+                                                         'state': current['state']})}
+
+
 class Review(BaseModel):
     revision: StrictInt
     caption_ids: list[str] = Field(min_length=1, max_length=3000)

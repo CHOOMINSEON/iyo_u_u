@@ -42,7 +42,7 @@ function drawGuided(){
  $('guided-progress').firstElementChild.style.width=Math.round((latestGuided?.progress||0)*100)+'%';
  const exportable=latestExport?.status==='completed'&&latestExport.result.render_signature===project?.render_signature;
  $('guided-download').disabled=!project?.state.clips.length||busy||Boolean(finalDownloading);
- $('guided-download').textContent=finalDownloading?'최종 편집본 생성 중…':exportable?'최종 편집본 다운로드':'최종 편집본 만들고 다운로드';
+ $('guided-download').textContent=finalDownloading?'최종 편집본 생성 중…':(exportable?'최종 편집본 다운로드':'최종 편집본 만들고 다운로드')+(window.outSpeedNote?.()||'');
  if(busy&&latestGuided)$('guided-status').textContent=latestGuided.message||'자동 편집을 시작합니다.';
  else if(latestGuided&&['failed','cancelled'].includes(latestGuided.status))$('guided-status').textContent=latestGuided.message;
  else if(applied)$('guided-status').textContent=`${r.style_name} · 편집본 ${clock(r.seconds,true)} (목표 ${r.target[0]}~${r.target[1]}초)`+(r.notice?'\n'+r.notice:'');
