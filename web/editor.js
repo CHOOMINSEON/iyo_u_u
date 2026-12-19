@@ -773,14 +773,14 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   async function start(){
     if(!project?.state.clips.length)throw Error('먼저 편집할 영상을 올려 주세요.');
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('이 브라우저는 녹음을 지원하지 않아요. Chrome이나 Edge에서 열어 주세요.');
-    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
+    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:!$('rec-mute')?.checked,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000}});}
     catch(e){throw Error('마이크를 쓸 수 없어요. 브라우저 주소창의 마이크 권한을 허용하고 마이크가 연결됐는지 확인해 주세요.');}
     $('player').pause();const K=window.timelineKit,at=K.snap(editedPosition());
     st={phase:'count',stream,chunks:[],at};btn.classList.add('on');btn.innerHTML='■ 취소';
     for(const n of [3,2,1]){if(!st||st.phase!=='count')return;overlay.textContent=n;overlay.classList.remove('hidden');await new Promise(r=>setTimeout(r,800));}
     if(!st||st.phase!=='count')return;overlay.classList.add('hidden');
     const type=['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t))||'';
-    const rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:128000}:{});st.rec=rec;st.phase='rec';
+    const rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:192000}:{});st.rec=rec;st.phase='rec';
     rec.ondataavailable=e=>{if(e.data.size)st?.chunks.push(e.data);};
     rec.onstart=()=>{st.recMs=performance.now();window.recMute=$('rec-mute').checked;
       const p=$('player');p.addEventListener('playing',()=>{if(st&&!st.playMs)st.playMs=performance.now();},{once:true});seekEdited(st.at,true);};

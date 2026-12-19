@@ -145,7 +145,8 @@ def frame_filter(metadata, frame, width, height, fps):
 
 
 def render_piece(source, clip, metadata, output, work, fps, quality, preview, cancelled, progress,
-                 visual_source=None, visual_metadata=None):
+                 visual_source=None, visual_metadata=None, audio_raw=None):
+    """audio_raw를 주면 같은 소리를 압축하지 않은 PCM(32비트 실수 48k 스테레오, 4000% 키워도 중간에 잘리지 않음)으로도 함께 써서, 최종 MP4에서 딱 한 번만 압축되게 한다."""
     width, height = (360, 640) if preview else (1080, 1920)
     speed = float(clip.get('speed', 1) or 1)
     length = (clip['end'] - clip['start']) / speed   # 편집본 위 길이(슬로우면 길어짐)
@@ -156,18 +157,93 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
         video_map = '1:v:0'
     if not metadata['has_audio']:
         args += ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']
-    args += ['-t', str(length), '-map', video_map, '-map', '0:a:0' if metadata['has_audio'] else ('2:a:0' if visual_source else '1:a:0'),
+    audio_map = '0:a:0' if metadata['has_audio'] else ('2:a:0' if visual_source else '1:a:0')
+    audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
+                    + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')
+                    + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')))   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
+    args += ['-t', str(length), '-map', video_map, '-map', audio_map,
              '-vf', ('setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration='+str(length)+',' if visual_source else '')
                     + (f'setpts=(PTS-STARTPTS)/{speed:.6f},' if speed != 1 else '') + frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps),
-             '-af', (f'asetpts=PTS-STARTPTS,{atempo_chain(speed)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
-                    + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')
-                    + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')),   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
+             '-af', audio_filter,
              '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'fast', '-crf', '25' if preview else ('18' if quality == 'high' else '21'),
              '-maxrate', '30M' if quality == 'high' else '20M', '-bufsize', '60M' if quality == 'high' else '40M',
              '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
              '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-threads', str(THREADS),
              '-map_metadata', '-1', '-movflags', '+faststart', output]
+    if audio_raw:
+        args += ['-t', str(length), '-map', audio_map, '-af', audio_filter, '-ac', '2', '-ar', '48000', '-f', 'f32le', audio_raw]
     run_ffmpeg(args, work, cancelled, progress, length)
+
+
+_FILTERS = {}
+
+
+def has_filter(name):
+    """이 PC의 FFmpeg에 필터가 들어 있는지(한 번만 확인)."""
+    if name not in _FILTERS:
+        try:
+            out = subprocess.run(['ffmpeg', '-hide_banner', '-filters'], capture_output=True, timeout=30,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0).stdout.decode('utf-8', 'replace')
+            _FILTERS[name] = any(line.split()[1:2] == [name] for line in out.splitlines())
+        except Exception:
+            _FILTERS[name] = False
+    return _FILTERS[name]
+
+
+# 배속할 때 목소리가 울렁거리거나 기계음처럼 되지 않게 Rubber Band(고품질 시간 늘이기)를 쓴다. 없으면 atempo.
+RUBBERBAND = 'rubberband=tempo={speed:.6f}:pitchq=quality:transients=mixed:detector=compound:phase=laminar'
+
+
+def tempo_filter(speed):
+    if abs(float(speed) - 1) < 1e-9:
+        return 'anull'
+    if has_filter('rubberband'):
+        return RUBBERBAND.format(speed=float(speed))
+    return atempo_chain(speed)
+
+
+# 최종 소리: 쇼츠·릴스 기준 음량(-14 LUFS)에 맞추고 최고점에 여유(-1.5dB)를 둬서 업로드 뒤 다시 압축될 때 깨지지 않게 한다.
+TARGET_LUFS = -14.0
+PEAK_LIMIT_DB = -1.5
+FINAL_AUDIO_BITRATE = '256k'
+
+
+def measure_loudness(path):
+    """통합 음량(LUFS). 소리가 없으면 None."""
+    out = subprocess.run(['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-protocol_whitelist', 'file,pipe', '-i', str(path),
+                          '-map', '0:a:0', '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, timeout=600,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0).stderr.decode('utf-8', 'replace')
+    summary = out.rsplit('Summary:', 1)[-1]
+    for line in summary.splitlines():
+        line = line.strip()
+        if line.startswith('I:'):
+            try:
+                value = float(line.split()[1])
+            except (IndexError, ValueError):
+                return None
+            return value if value > -70 else None
+    return None
+
+
+def finish_audio(path, work, cancelled=lambda: False, normalize=True):
+    """작업용(무손실 PCM) 소리를 최종 MP4 소리로 딱 한 번 압축한다. 영상은 그대로 복사."""
+    path = Path(path)
+    info = probe(path)
+    out = path.with_name(path.stem + '.final.mp4')
+    if not info.get('has_audio'):
+        run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-i', path, '-map', '0:v:0', '-c:v', 'copy', '-movflags', '+faststart', '-f', 'mp4', out], work, cancelled)
+        out.replace(path)
+        return {'loudness': None, 'gain': 0.}
+    loudness = measure_loudness(path) if normalize else None
+    gain = max(-30., min(12., TARGET_LUFS - loudness)) if loudness is not None else 0.
+    limit = 10 ** (PEAK_LIMIT_DB / 20)
+    chain = f'volume={gain:.2f}dB,' if abs(gain) >= .05 else ''
+    chain += f'alimiter=limit={limit:.4f}:attack=5:release=50:level=0:latency=1,aresample=48000'
+    run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-i', path, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy',
+                '-af', chain, '-c:a', 'aac', '-b:a', FINAL_AUDIO_BITRATE, '-ar', '48000', '-ac', '2',
+                '-t', f"{info['duration']:.6f}", '-movflags', '+faststart', '-f', 'mp4', out], work, cancelled)
+    out.replace(path)
+    return {'loudness': loudness, 'gain': gain}
 
 
 def atempo_chain(speed):
@@ -183,7 +259,7 @@ def atempo_chain(speed):
     return ','.join(parts)
 
 
-def speed_up(path, speed, work, cancelled=lambda: False, quality='standard'):
+def speed_up(path, speed, work, cancelled=lambda: False, quality='standard', lossless=False):
     """완성된 MP4 전체에 배속을 건다(목소리 높낮이는 유지). 결과 길이 = 원래 길이 / 배속."""
     path = Path(path)
     info = probe(path)
@@ -191,16 +267,16 @@ def speed_up(path, speed, work, cancelled=lambda: False, quality='standard'):
     graph = f'[0:v]setpts=PTS/{speed:.6f}[v]'
     maps = ['-map', '[v]']
     if info.get('has_audio'):
-        graph += f';[0:a]{atempo_chain(speed)}[a]'
-        maps += ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k']
+        graph += f';[0:a]{tempo_filter(speed)}[a]'
+        maps += ['-map', '[a]'] + (['-c:a', 'pcm_f32le'] if lossless else ['-c:a', 'aac', '-b:a', '192k'])
     run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-i', path, '-filter_complex', graph, *maps,
                 '-c:v', 'libx264', '-preset', 'fast', '-crf', '18' if quality == 'high' else '20', '-pix_fmt', 'yuv420p',
-                '-movflags', '+faststart', sped], work, cancelled)
+                '-movflags', '+faststart'] + (['-f', 'mov'] if lossless else []) + [sped], work, cancelled)
     sped.replace(path)
     return probe(path)
 
 
-def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: False):
+def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: False, lossless=False):
     """편집본(path) 위에 레이어를 얹는다. 영상 레이어는 화면 전체를 덮고(줄 번호가 클수록 위), 소리는 섞는다.
     layers: [{'source', 'metadata', 'start', 'end', 'at', 'track', 'volume', 'frame', 'mute'}] (편집본 기준 at)"""
     path = Path(path)
@@ -228,7 +304,7 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
             video = f'[v{index}]'
         if meta.get('has_audio') and not layer.get('mute'):
             delay = int(round(at * 1000))
-            tempo = (',' + atempo_chain(speed)) if speed != 1 else ''
+            tempo = (',' + tempo_filter(speed)) if speed != 1 else ''
             clean = (',' + DENOISE) if layer.get('denoise') else ''
             graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
             audio.append(f'[la{index}]')
@@ -243,11 +319,11 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
         maps += ['-map', '0:v:0', '-c:v', 'copy']
     if len(audio) > 1:
         graph.append(''.join(audio) + f'amix=inputs={len(audio)}:duration=first:dropout_transition=0:normalize=0[aout]')
-        maps += ['-map', '[aout]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+        maps += ['-map', '[aout]'] + (['-c:a', 'pcm_f32le'] if lossless else ['-c:a', 'aac', '-b:a', '192k']) + ['-ar', '48000', '-ac', '2']
     elif audio:
         maps += ['-map', '0:a:0', '-c:a', 'copy']
     out = path.with_name(path.stem + '.layers.mp4')
     run_ffmpeg(args + (['-filter_complex', ';'.join(graph)] if graph else []) + maps +
-               ['-t', f'{total:.3f}', '-movflags', '+faststart', out], work, cancelled)
+               ['-t', f'{total:.3f}', '-movflags', '+faststart'] + (['-f', 'mov'] if lossless else []) + [out], work, cancelled)
     out.replace(path)
     return probe(path)

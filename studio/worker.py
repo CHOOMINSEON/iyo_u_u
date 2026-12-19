@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from . import db, timeline, proofreading, script_edit, scene_index, scene_search, guided, exports, conti
-from .media import Cancelled, compose_layers, probe, render_piece, run_ffmpeg, speed_up
+from .media import Cancelled, compose_layers, finish_audio, probe, render_piece, run_ffmpeg, speed_up
 from .settings import ASR_BEAM, ASR_THREADS, DATA, MODEL_DIR, MODEL_NAME, WINDOW_SECONDS, MAX_OUTPUT_SECONDS
 
 STOP = threading.Event()
@@ -239,19 +239,19 @@ def join_piece_audio(pieces, lengths, work, cancelled):
     늦어진다. 실제 1122 미리보기(37조각)에서 끝부분 목소리가 화면·자막보다 1.13초 늦었다. 각 조각을 풀어서
     '타임라인상 시작~끝' 샘플 수만큼 자르거나 채워 이으면 누적 어긋남이 0이 된다.
     """
-    out = Path(work) / 'joined-audio.pcm'
+    out = Path(work) / 'joined-audio.pcm'   # 32비트 실수 PCM: 크게 키운 소리도 최종 음량 정리 전까지 잘리지 않는다
     t = 0.
     with out.open('wb') as joined:
         for piece, length in zip(pieces, lengths):
             raw = Path(piece).with_suffix('.pcm')
             if not raw.exists():
                 partial = raw.with_suffix('.partial.pcm')
-                run_ffmpeg(['-i', piece, '-vn', '-ac', '2', '-ar', str(AUDIO_RATE), '-f', 's16le', partial], work, cancelled)
+                run_ffmpeg(['-i', piece, '-vn', '-ac', '2', '-ar', str(AUDIO_RATE), '-f', 'f32le', partial], work, cancelled)
                 partial.replace(raw)
             samples = round((t + length) * AUDIO_RATE) - round(t * AUDIO_RATE)
             t += length
-            data = raw.read_bytes()[:samples * 4]
-            joined.write(data + b'\0' * (samples * 4 - len(data)))
+            data = raw.read_bytes()[:samples * 8]
+            joined.write(data + b'\0' * (samples * 8 - len(data)))
     return out
 
 
@@ -286,18 +286,22 @@ def render(ident, payload):
             check_cancel(ident)
             asset = db.get_asset(clip['asset_id'])
             visual = db.get_asset(clip['visual_asset_id']) if clip.get('visual_asset_id') else None
-            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, 'audio-v2'], sort_keys=True).encode()).hexdigest()
             piece = work / f'{key}.mp4'
             clip_length = timeline.clip_length(clip)
             if not piece.exists():
                 partial = work / f'{key}.partial.mp4'
+                partial_audio = work / f'{key}.partial.pcm'
                 partial.unlink(missing_ok=True)
+                partial_audio.unlink(missing_ok=True)
                 render_piece(asset_path(asset['id']), clip, asset['metadata'], partial, work,
                              state.get('fps', 30), state.get('quality', 'standard'), preview,
                              lambda: is_cancelled(ident),
                              lambda p: update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .88 * (elapsed + p * clip_length) / total,
                                                f'{gi}/{len(groups)} 영상 · 원본 렌더 중'),
-                             asset_path(visual['id']) if visual else None, visual['metadata'] if visual else None)
+                             asset_path(visual['id']) if visual else None, visual['metadata'] if visual else None,
+                             audio_raw=partial_audio)
+                partial_audio.replace(piece.with_suffix('.pcm'))   # 압축 안 한 조각 소리(join_piece_audio가 바로 씀)
                 partial.replace(piece)
             pieces.append(piece)
             edit_list.append({'asset_id': asset['id'], 'source_name': asset['name'], 'label': label,
@@ -313,8 +317,8 @@ def render(ident, payload):
         concat.write_text(''.join("file '" + path + "'\n" for path in paths), encoding='utf-8')
         audio = join_piece_audio(pieces, [timeline.clip_length(c) for c in clips], work, lambda: is_cancelled(ident))
         run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-f', 'concat', '-safe', '0', '-i', concat,
-                    '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
-                    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', output],
+                    '-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
+                    '-c:v', 'copy', '-c:a', 'pcm_f32le', '-shortest', '-f', 'mov', output],   # 소리는 마지막에 한 번만 압축
                    work, lambda: is_cancelled(ident))
         audio.unlink(missing_ok=True)
         rendered_info = probe(output)
@@ -326,10 +330,12 @@ def render(ident, payload):
             for layer in layered:
                 source = db.get_asset(layer['asset_id'])
                 layer['source'], layer['metadata'] = asset_path(source['id']), source['metadata']
-            compose_layers(output, layered, work, state.get('fps', 30), state.get('quality', 'standard'), preview, lambda: is_cancelled(ident))
+            compose_layers(output, layered, work, state.get('fps', 30), state.get('quality', 'standard'), preview, lambda: is_cancelled(ident), lossless=True)
         if speed != 1:
             update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .9, f'{speed:g}배속 적용 중')
-            speed_up(output, speed, work, lambda: is_cancelled(ident), state.get('quality', 'standard'))
+            speed_up(output, speed, work, lambda: is_cancelled(ident), state.get('quality', 'standard'), lossless=True)
+        update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .91, '소리 음량 맞추는 중')
+        finish_audio(output, work, lambda: is_cancelled(ident))
         file_list.append({'name': output.name, 'size': output.stat().st_size, 'label': label, 'type': 'video'})
         group_ranges.append({'file': output.name, 'start': group_start, 'end': elapsed, 'label': label})
         if not preview:
