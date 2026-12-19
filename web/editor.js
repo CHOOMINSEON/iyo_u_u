@@ -52,7 +52,7 @@ track().addEventListener('click',e=>{
   if(justDragged){justDragged=false;e.stopImmediatePropagation();e.preventDefault();return;}
   const b=e.target.closest('[data-clip]');if(!b)return;e.stopImmediatePropagation();const i=+b.dataset.clip;
   if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer){layerSel.add(selectedLayer);selectedLayer=null;}if(!editMulti.size&&!layerSel.size&&selected!==null&&selected!==i)editMulti.add(selected);if(editMulti.has(i))editMulti.delete(i);else editMulti.add(i);focusLayer=false;draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기
-  editMulti.clear();layerSel.clear();focusLayer=false;selectedLayer=null;
+  editMulti.clear();layerSel.clear();focusLayer=false;selectedLayer=null;window.__clipPicked=true;
   const c=project.state.clips[i],r=b.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),at=snap(c.start+(c.end-c.start)*f);
   if(tool==='blade'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&at>c.start+frame()/2&&at<c.end-frame()/2){hideCut();
     mutate(s=>{const old=s.clips[i];s.clips.splice(i,1,{...old,end:at},{...clone(old),id:uuid(),start:at});})
@@ -408,11 +408,12 @@ window.addEventListener('pointerup',e=>{
 function showLayer(id){requestAnimationFrame(()=>{const el=layerBox.querySelector(`[data-layer="${id}"]`);if(!el)return;const r=el.getBoundingClientRect(),w=wrap.getBoundingClientRect();
   if(r.bottom>w.bottom)wrap.scrollTop+=r.bottom-w.bottom+8;else if(r.top<w.top)wrap.scrollTop-=w.top-r.top+8;});}
 function layerClick(l,e){
-  if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer&&selectedLayer!==l.id)layerSel.add(selectedLayer);selectedLayer=null;layerSel.has(l.id)?layerSel.delete(l.id):layerSel.add(l.id);focusLayer=!editMulti.size;layout();draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기(구간과 섞어도 됨)
+  if(e.shiftKey||e.ctrlKey||e.metaKey){if(window.__clipPicked&&!focusLayer&&!selectedLayer&&!editMulti.size&&!layerSel.size&&clip())editMulti.add(selected);   // 구간을 누른 뒤 Ctrl+클릭한 소리 조각은 그 구간과 함께 고른다
+    if(selectedLayer&&selectedLayer!==l.id)layerSel.add(selectedLayer);selectedLayer=null;layerSel.has(l.id)?layerSel.delete(l.id):layerSel.add(l.id);focusLayer=!editMulti.size;layout();draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기(구간과 섞어도 됨)
   const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
     return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:R5(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
-  editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();seekTo(t);draw();
+  editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;window.__clipPicked=false;layout();seekTo(t);draw();
 }
 // Q·W·E를 소리 줄(레이어)에도: 선택한 레이어(여러 개면 재생선이 걸친 것 모두)를 재생선 자리에서 자르기·앞 삭제·뒤 삭제
 function layerTargets(){const ids=selectedLayer&&focusLayer?[selectedLayer]:[...layerSel];if(!ids.length)return null;
@@ -628,18 +629,20 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
   // 0.1배 단위 막대: 끌면 숫자가 바로 바뀌고 손을 떼면 적용. −·+ 버튼은 0.1배씩, 숫자를 두 번 누르면 1배로.
   const box=document.createElement('div');box.className='layer-speed speed-bar';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우). 막대를 끌거나 −·+로 0.1배씩. 숫자를 두 번 누르면 1배';
-  box.innerHTML='<span id="speed-target">속도</span><button type="button" class="sp-step" data-d="-1" aria-label="0.1배 느리게">−</button><input id="layer-speed" type="range" min="0.3" max="4" step="0.1" value="1" disabled aria-label="재생 속도"><button type="button" class="sp-step" data-d="1" aria-label="0.1배 빠르게">+</button><b id="speed-val">1.0×</b>';
+  box.innerHTML='<span id="speed-target">속도</span><button type="button" class="sp-step" data-d="-1" aria-label="0.1배 느리게">−</button><input id="layer-speed" type="range" min="0.3" max="3" step="0.1" value="1" disabled aria-label="재생 속도"><button type="button" class="sp-step" data-d="1" aria-label="0.1배 빠르게">+</button><b id="speed-val">1.0×</b>';
   row.appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#speed-target'),val=box.querySelector('#speed-val');
   const R1=v=>Math.round(v*10)/10,fmt=v=>(Math.abs(v-R1(v))<1e-9?R1(v).toFixed(1):String(+v.toFixed(2)))+'×';
   let cur=1;const show=v=>{val.textContent=fmt(v);val.classList.toggle('changed',Math.abs(v-1)>1e-9);};
-  function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
+  // 표시할 값: 여러 개를 골랐으면 고른 것 중 맨 앞(구간 우선), 아니면 고른 레이어·구간
+  function target(){if(editMulti.size){const c=project?.state.clips?.[Math.min(...editMulti)];if(c)return {kind:'clip',item:c};}
+    const id=window.selectedLayerId?.()||(layerSel.size?[...layerSel][0]:null),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
     if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
   function refresh(){if(document.activeElement===sel&&sel.dataset.drag)return;const t=target();sel.disabled=!t;box.querySelectorAll('.sp-step').forEach(b=>b.disabled=!t);
     const n=editMulti.size+layerSel.size;lab.textContent=n>1?`속도 (${n}개)`:t?.kind==='layer'?'레이어 속도':'구간 속도';
     cur=t?+(t.item.speed||1):1;sel.value=String(cur);show(cur);}
   // 끌어서 여러 개를 골랐으면(기본 줄 구간·레이어) 고른 것 모두에 적용한다.
   function apply(v){const t=target();if(!t)return;v=Math.min(4,Math.max(.25,v));
-    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'?[t.item.id]:[]);
+    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'&&!layerSel.size?[t.item.id]:[]);
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
     let skipped=0;cur=v;sel.value=String(v);show(v);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){
@@ -650,7 +653,8 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   sel.addEventListener('change',()=>{delete sel.dataset.drag;const v=R1(+sel.value);if(Math.abs(v-cur)>1e-9)apply(v);});
   box.querySelectorAll('.sp-step').forEach(b=>b.addEventListener('click',()=>{const v=R1((Math.abs(cur-R1(cur))<1e-9?cur:(+b.dataset.d>0?Math.floor(cur*10)/10:Math.ceil(cur*10)/10))+ +b.dataset.d*.1);if(v<.3||v>4)return;apply(v);}));
   val.addEventListener('dblclick',()=>{if(target()&&cur!==1)apply(1);});
-  sel.addEventListener('keydown',e=>e.stopPropagation());   // 막대에서 ←→는 속도 조절(타임라인 이동 아님)
+  sel.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(Arrow|Home$|End$|Page)/.test(e.key))e.stopPropagation();});   // 막대에서 ←→는 속도 조절(타임라인 이동 아님). Ctrl+Z 같은 단축키는 그대로 통과
+  box.addEventListener('pointerup',()=>setTimeout(()=>{if(box.contains(document.activeElement)&&document.activeElement!==sel)document.activeElement.blur();},0));   // −·+ 버튼에 포커스가 남아 스페이스가 버튼을 다시 누르지 않게
   (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다
@@ -661,13 +665,15 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·오디오 소리 크기 (100% = 원래 크기)';
   box.innerHTML='<span id="vol-target">소리</span><select id="layer-volume" disabled>'+[0,.25,.5,.75,1,1.25,1.5,1.75,2].map(v=>`<option value="${v}">${Math.round(v*100)}%</option>`).join('')+'</select>';
   row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#vol-target');
-  function target(){const id=window.selectedLayerId?.(),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
+  // 표시할 값: 여러 개를 골랐으면 고른 것 중 맨 앞(구간 우선), 아니면 고른 레이어·구간
+  function target(){if(editMulti.size){const c=project?.state.clips?.[Math.min(...editMulti)];if(c)return {kind:'clip',item:c};}
+    const id=window.selectedLayerId?.()||(layerSel.size?[...layerSel][0]:null),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
     if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
   function refresh(){const t=target();sel.disabled=!t;const n=editMulti.size+layerSel.size;lab.textContent=n>1?`소리 (${n}개)`:'소리';
     if(!t)sel.value='1';
     if(t){const v=+(t.item.volume??1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${Math.round(v*100)}%</option>`);sel.value=String(v);}}
   sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;
-    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'?[t.item.id]:[]);
+    const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'&&!layerSel.size?[t.item.id]:[]);
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(v===1)delete x.volume;else x.volume=v;}})
       .then(()=>toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`)).catch(error=>{toast(error.message);refresh();});});
