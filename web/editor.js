@@ -630,7 +630,7 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   // 0.1배 단위 막대: 끌면 숫자가 바로 바뀌고 손을 떼면 적용. −·+ 버튼은 0.1배씩, 숫자를 두 번 누르면 1배로.
   const box=document.createElement('div');box.className='layer-speed speed-bar';box.title='선택한 구간·레이어 재생 속도 (1 미만 = 슬로우). 막대를 끌거나 −·+로 0.1배씩. 숫자를 두 번 누르면 1배';
   box.innerHTML='<span id="speed-target">속도</span><button type="button" class="sp-step" data-d="-1" aria-label="0.1배 느리게">−</button><input id="layer-speed" type="range" min="0.3" max="3" step="0.1" value="1" disabled aria-label="재생 속도"><button type="button" class="sp-step" data-d="1" aria-label="0.1배 빠르게">+</button><b id="speed-val">1.0×</b>';
-  row.appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#speed-target'),val=box.querySelector('#speed-val');
+  (row.querySelector('.bars-stack')||row.appendChild(Object.assign(document.createElement('div'),{className:'bars-stack'}))).appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#speed-target'),val=box.querySelector('#speed-val');
   const R1=v=>Math.round(v*10)/10,fmt=v=>(Math.abs(v-R1(v))<1e-9?R1(v).toFixed(1):String(+v.toFixed(2)))+'×';
   let cur=1;const show=v=>{val.textContent=fmt(v);val.classList.toggle('changed',Math.abs(v-1)>1e-9);};
   // 표시할 값: 여러 개를 골랐으면 고른 것 중 맨 앞(구간 우선), 아니면 고른 레이어·구간
@@ -662,21 +662,31 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
 // 소리 크기: 선택한 기본 줄 구간·레이어(여러 개 골랐으면 모두)의 소리를 0~200%로.
 (function(){
   const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();
-  const box=document.createElement('label');box.className='layer-speed';box.title='선택한 구간·오디오 소리 크기 (100% = 원래 크기)';
-  box.innerHTML='<span id="vol-target">소리</span><select id="layer-volume" disabled>'+[0,.25,.5,.75,1,1.25,1.5,1.75,2].map(v=>`<option value="${v}">${Math.round(v*100)}%</option>`).join('')+'</select>';
-  row.appendChild(box);const sel=box.querySelector('select'),lab=box.querySelector('#vol-target');
-  // 표시할 값: 여러 개를 골랐으면 고른 것 중 맨 앞(구간 우선), 아니면 고른 레이어·구간
+  // 속도 막대와 같은 모양: 10% 단위 막대, −·+는 10%씩, 숫자를 두 번 누르면 100%로.
+  const box=document.createElement('div');box.className='layer-speed speed-bar vol-bar';box.title='선택한 구간·오디오 소리 크기 (100% = 원래 크기, 최대 200%). 막대를 끌거나 −·+로 10%씩. 숫자를 두 번 누르면 100%';
+  box.innerHTML='<span id="vol-target">소리</span><button type="button" class="sp-step" data-d="-1" aria-label="10% 작게">−</button><input id="layer-volume" type="range" min="0" max="2" step="0.1" value="1" disabled aria-label="소리 크기"><button type="button" class="sp-step" data-d="1" aria-label="10% 크게">+</button><b id="vol-val">100%</b>';
+  (row.querySelector('.bars-stack')||row.appendChild(Object.assign(document.createElement('div'),{className:'bars-stack'}))).appendChild(box);const sel=box.querySelector('input'),lab=box.querySelector('#vol-target'),val=box.querySelector('#vol-val');
+  const R1=v=>Math.round(v*10)/10;let cur=1;
+  const show=v=>{val.textContent=Math.round(v*100)+'%';val.classList.toggle('changed',Math.abs(v-1)>1e-9);};
   function target(){if(editMulti.size){const c=project?.state.clips?.[Math.min(...editMulti)];if(c)return {kind:'clip',item:c};}
     const id=window.selectedLayerId?.()||(layerSel.size?[...layerSel][0]:null),l=id&&(project?.state.layers||[]).find(x=>x.id===id);
     if(l)return {kind:'layer',item:l};const c=project?.state.clips?.[selected];return c?{kind:'clip',item:c}:null;}
-  function refresh(){const t=target();sel.disabled=!t;const n=editMulti.size+layerSel.size;lab.textContent=n>1?`소리 (${n}개)`:'소리';
-    if(!t)sel.value='1';
-    if(t){const v=+(t.item.volume??1);if(![...sel.options].some(o=>+o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${v}">${Math.round(v*100)}%</option>`);sel.value=String(v);}}
-  sel.addEventListener('change',()=>{const t=target(),v=+sel.value;if(!t)return;
+  function refresh(){if(sel.dataset.drag)return;const t=target();sel.disabled=!t;box.querySelectorAll('.sp-step').forEach(b=>b.disabled=!t);
+    const n=editMulti.size+layerSel.size;lab.textContent=n>1?`소리 (${n}개)`:'소리';
+    cur=t?+(t.item.volume??1):1;sel.value=String(cur);show(cur);}
+  function apply(v){const t=target();if(!t)return;v=Math.min(2,Math.max(0,R1(v)));
     const cids=editMulti.size?[...editMulti].map(i=>project.state.clips[i]?.id).filter(Boolean):(t.kind==='clip'&&!layerSel.size?[t.item.id]:[]);
     const lids=layerSel.size?[...layerSel]:(t.kind==='layer'&&!editMulti.size?[t.item.id]:[]);
+    cur=v;sel.value=String(v);show(v);
     mutate(s=>{for(const x of [...s.clips.filter(c=>cids.includes(c.id)),...(s.layers||[]).filter(l=>lids.includes(l.id))]){if(v===1)delete x.volume;else x.volume=v;}})
-      .then(()=>toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`)).catch(error=>{toast(error.message);refresh();});});
+      .then(()=>{toast(`${cids.length+lids.length}개 소리를 ${Math.round(v*100)}%로 맞췄어요.`);window.syncLayerPreview?.();}).catch(error=>{toast(error.message);refresh();});}
+  sel.addEventListener('pointerdown',()=>{sel.dataset.drag='1';});sel.addEventListener('pointerup',()=>setTimeout(()=>delete sel.dataset.drag,60));
+  sel.addEventListener('input',()=>show(+sel.value));
+  sel.addEventListener('change',()=>{delete sel.dataset.drag;const v=R1(+sel.value);if(Math.abs(v-cur)>1e-9)apply(v);});
+  box.querySelectorAll('.sp-step').forEach(b=>b.addEventListener('click',()=>{const base=Math.abs(cur-R1(cur))<1e-9?cur:(+b.dataset.d>0?Math.floor(cur*10)/10:Math.ceil(cur*10)/10);const v=R1(base+ +b.dataset.d*.1);if(v<0||v>2)return;apply(v);}));
+  val.addEventListener('dblclick',()=>{if(target()&&cur!==1)apply(1);});
+  sel.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(Arrow|Home$|End$|Page)/.test(e.key))e.stopPropagation();});
+  box.addEventListener('pointerup',()=>setTimeout(()=>{if(box.contains(document.activeElement)&&document.activeElement!==sel)document.activeElement.blur();},0));
   (window.layoutHooks=window.layoutHooks||[]).push(refresh);
   document.addEventListener('pointerup',()=>setTimeout(refresh,0));
   document.addEventListener('keyup',()=>setTimeout(refresh,0));   // Ctrl+A 전체 선택 뒤에도 칸 이름을 바로 바꾼다

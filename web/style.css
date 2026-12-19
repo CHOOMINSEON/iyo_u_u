@@ -386,3 +386,15 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 
 .speed-bar{gap:3px;white-space:nowrap;flex-wrap:nowrap;max-width:100%}.speed-bar>span{white-space:nowrap}.speed-bar input[type=range]{width:200px;min-width:60px;flex:0 1 200px;padding:0;margin:0 2px;accent-color:#f5c518;cursor:pointer}.speed-bar .sp-step{padding:1px 7px;font-size:12px;line-height:1.2;min-width:0}.speed-bar #speed-val{min-width:38px;text-align:right;font-size:12px;color:var(--text,#eee);cursor:pointer;font-variant-numeric:tabular-nums}.speed-bar #speed-val.changed{color:#f5c518}
 .speed-bar #speed-target{display:inline-block;min-width:72px;text-align:right}
+
+.vol-bar input[type=range]{accent-color:#4fd1c5}.vol-bar #vol-val{min-width:38px;text-align:right;font-size:12px;color:var(--text,#eee);cursor:pointer;font-variant-numeric:tabular-nums}.vol-bar #vol-val.changed{color:#4fd1c5}.vol-bar #vol-target{display:inline-block;min-width:72px;text-align:right;white-space:nowrap}
+
+/* 속도·소리 막대: 도구 줄 오른쪽에 위아래로(속도 위, 소리 아래) */
+.bars-stack{order:99;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+/* 단축키(E·Q·W·Del·Ctrl+D·C·V)로 쓰는 버튼은 숨겨 도구를 한 줄에 모은다. 단축키·우클릭 메뉴는 그대로 동작 */
+#ed-split,#ed-trim-head,#ed-trim-tail,#ed-delete,#ed-dup,#ed-copy,#ed-paste{display:none!important}
+.studio .edit-tools{align-items:center}
+/* 창이 좁아도 막대가 줄을 넘기지 않게: 막대 묶음은 작게 시작해 남는 자리만큼 늘어나고, 막대 자체가 줄어든다 */
+.bars-stack{flex:1 1 240px;min-width:0;max-width:420px}
+.bars-stack .speed-bar{width:100%;justify-content:flex-end}
+.bars-stack .speed-bar input[type=range]{width:auto;flex:1 1 200px;min-width:50px;max-width:200px}

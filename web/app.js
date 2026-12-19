@@ -428,6 +428,16 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
  if(!confirm(`자막 ${items.length}개를 모두 검수 완료로 표시할까요?\n원음과 대조해 문구·시간을 확인한 뒤에만 눌러 주세요.`))return;
  const old=clone(project.state);project=await api('/projects/'+project.id+'/captions/review',{method:'POST',body:JSON.stringify({revision:project.revision,caption_ids:items.map(c=>c.id)})});remember(old);draw();toast('자막을 모두 검수 완료로 표시했어요.');});
 
+// 소리 크기 100% 초과: <video>/<audio>의 volume은 1이 최대라 그 위는 Web Audio 증폭(GainNode)으로 키운다.
+// 한 번 증폭 경로에 연결한 요소는 계속 그 경로로 나가므로, 100% 이하일 땐 증폭을 1로 둔다.
+const mediaGain=(()=>{let ctx=null;const nodes=new WeakMap();
+  function wake(){if(ctx&&ctx.state==='suspended')ctx.resume().catch(()=>{});}
+  for(const ev of ['pointerdown','keydown'])document.addEventListener(ev,wake,true);
+  return {set(el,v){v=Math.max(0,v);const vol=Math.min(1,v);if(Math.abs(el.volume-vol)>1e-6)el.volume=vol;let g=nodes.get(el);
+    if(!g&&v>1){try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();const src=ctx.createMediaElementSource(el);g=ctx.createGain();src.connect(g).connect(ctx.destination);nodes.set(el,g);}catch(e){g=null;}}
+    if(g){const want=v>1?v:1;if(Math.abs(g.gain.value-want)>1e-6)g.gain.value=want;wake();}},
+    gain(el){return nodes.get(el)?.gain.value??1;},node(el){return nodes.get(el)||null;},get ctx(){return ctx;}};})();
+window.mediaGain=mediaGain;
 // 레이어 미리보기: 편집본 재생 중 그 시간에 걸린 맨 위 영상 레이어를 화면 위에 겹쳐 보여준다(소리는 기본 줄 그대로).
 (function(){
   const lv=$('layer-video');if(!lv)return;let raf=null;
@@ -435,13 +445,13 @@ action('approve-all-captions',async()=>{requireProject();await saveQueue;const i
   const at=(l,t)=>{const len=(l.end-l.start)/(l.speed||1);return l.at<=t&&t<l.at+len;};
   function currentAudio(t){return (project?.state.layers||[]).filter(l=>{const a=project.assets.find(x=>x.id===l.asset_id);return a&&a.metadata?.has_audio!==false&&!l.mute&&at(l,t);}).sort((a,b)=>a.track-b.track).slice(0,pool.length);}
   function syncAudio(t,player){const ls=(project&&!rendered&&mode==='edited')?currentAudio(t):[];
-    const ed=!!(project&&!rendered&&mode==='edited');player.muted=(ed&&!!clip()?.mute)||!!window.recMute;{const v=ed?Math.min(1,clip()?.volume??1):1;if(player.volume!==v)player.volume=v;}const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
+    const ed=!!(project&&!rendered&&mode==='edited');player.muted=(ed&&!!clip()?.mute)||!!window.recMute;mediaGain.set(player,ed?(clip()?.volume??1):1);const pr=ed?clipSpeed(clip()):1;if(player.playbackRate!==pr)player.playbackRate=pr;
     // 이미 그 레이어를 틀고 있는 소리는 그대로 두고, 새 레이어만 빈 소리에 맡긴다(끊김 방지)
     const ids=new Set(ls.map(l=>l.id));pool.forEach(la=>{if(!ids.has(la.dataset.lid))la.dataset.lid='';});
     for(const l of ls)if(!pool.some(la=>la.dataset.lid===l.id)){const free=pool.find(la=>!la.dataset.lid);if(free)free.dataset.lid=l.id;}
     pool.forEach(la=>{const l=ls.find(x=>x.id===la.dataset.lid);if(!l){if(!la.paused)la.pause();return;}
       const sp=l.speed||1,url=playUrl('/api/assets/'+l.asset_id+'/video'),want=l.start+(t-l.at)*sp;
-      if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;la.volume=window.recMute?0:Math.min(1,l.volume??1);
+      if(la.dataset.src!==url){la.dataset.src=url;la.src=url;}la.playbackRate=sp;mediaGain.set(la,window.recMute?0:(l.volume??1));
       const on=transportPlaying(),moving=on&&(pendingSeek||player.seeking);
       if(!moving&&la.readyState>=1&&Math.abs(la.currentTime-want)>(on?.25:.04))la.currentTime=want;
       if(!on){if(!la.paused)la.pause();}else if(la.paused)la.play().catch(()=>{});});}
