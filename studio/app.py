@@ -948,7 +948,7 @@ def guided_defaults():
 class GuidedEdit(BaseModel):
     revision: StrictInt
     guideline: str = Field(default='', max_length=6000)
-    style: str = Field(default='auto', pattern='^(auto|oneshot|product_mukbang|cook_mukbang|recipe|vlog|restaurant|commentary)$')
+    style: str = Field(default='auto', pattern='^(auto|oneshot|product_mukbang|cook_mukbang|recipe|vlog|event|restaurant|commentary)$')
     frame: str = Field(default='auto', pattern='^(auto|fit|blur|fill)$')
     audio_source_ids: list[str] = Field(default_factory=list, max_length=50)  # 소리만 쓸 영상(먹방 소리 입히기)
     fast: bool = True  # 키프레임만 보고 글자 인식(OCR)을 생략하는 빠른 화면 분석

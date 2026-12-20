@@ -584,7 +584,7 @@ def test_every_type_has_its_own_default_guideline():
     assert set(TYPE_GUIDELINES) == set(guided.STYLES)
     for key, text in TYPE_GUIDELINES.items():
         rules = guided.parse_guideline(text, key)
-        assert key == 'commentary' or rules['target'] == (45, 60), key
+        assert key == 'commentary' or rules['target'] == ((18, 25) if key == 'event' else (45, 60)), key
         assert guided.is_default_text(text)
     assert guided.is_default_text(guided.DEFAULT_GUIDELINE_GENERAL)
     assert not guided.is_default_text('내가 고친 지침')
@@ -1022,3 +1022,40 @@ def test_pause_trim_matches_finished_videos():
     assert sum(guided.PAUSE_KEEP) < .2
     m = guided.CHANNEL_STYLE['measured_2026h2']
     assert m['max_silence'] < .2 and m['speech_coverage'] > .9
+
+
+# ------------------------------------------------ 행사 브이로그(완성본 1220: tvN 20주년 롯데월드)
+def test_event_style_rules_from_final_1220():
+    rules = guided.parse_guideline(guided.GUIDELINES['event'], 'event')
+    assert rules['target'] == (18, 25) and rules['hook'] == 'speech'
+    assert rules['tight'] and rules['event'] and rules['playback'] == guided.EVENT_PLAYBACK == 1.25
+    assert not rules['hook_montage'] and not rules['overlay_eating'] and not rules['bites']
+    assert any('0.01초' in x for x in rules['applied']) and any('-20dB' in x for x in rules['applied'])
+    assert guided.parse_guideline('배속 없이', 'event')['playback'] == 1
+    assert guided.parse_guideline('1.2배속', 'event')['playback'] == 1.2
+
+
+def test_event_cuts_short_pauses_inside_a_sentence_that_other_styles_keep():
+    words = [w(1, ' 롯데월드에서 다들 들고 다니던 이 가방', 1.0, 3.6), w(2, ' 뭐가 들어있는지 궁금하셨죠?', 5.0, 6.6)]
+    voice = [(1.0, 2.2), (2.45, 3.6), (5.0, 6.6)]          # 문장 안 0.25초 쉼
+    def spans(style):
+        rules = guided.parse_guideline(guided.GUIDELINES[style], style)
+        clips = guided.plan([_voice_asset(words, voice, 10)], rules, {'v': []}, {})['clips']
+        return sorted((c['start'], c['end']) for c in clips)
+    covered = lambda sp, t: any(a <= t <= b for a, b in sp)
+    event, other = spans('event'), spans('commentary')
+    assert covered(other, 2.32) and not covered(event, 2.32)     # 0.25초 쉼: 행사형만 자름
+    assert covered(event, 2.42)                                   # 다음 단어 첫소리 앞 0.05초는 남김
+    assert covered(event, 1.05) and covered(event, 6.5)          # 말은 그대로
+
+
+def test_event_silent_scene_clips_get_quiet_denoised_scene_audio():
+    a = asset([], 30)
+    speech = {'kind': 'speech', 'asset_id': 'v', 'filename': 'x', 'start': 1., 'end': 2., 'role': 'chat', 'labels': ['chat'],
+              'text': '가방', 'review': [], 'visual_roles': []}
+    scene = {**speech, 'kind': 'visual', 'start': 10., 'end': 11.5, 'text': ''}
+    clips = guided._merge_clips([speech, scene], [a], {'frame': 'auto', 'tight': True, 'event': True}, 30)
+    assert 'volume' not in clips[0] and clips[1]['volume'] == guided.SCENE_AUDIO_VOLUME == .1 and clips[1]['denoise']
+    timeline.validate_state({'clips': clips, 'fps': 30, 'quality': 'standard', 'protections': []}, {'v': a})
+    plain = guided._merge_clips([speech, scene], [a], {'frame': 'auto', 'tight': True}, 30)
+    assert 'volume' not in plain[1]

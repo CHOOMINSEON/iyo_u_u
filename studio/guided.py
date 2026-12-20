@@ -130,6 +130,12 @@ STYLES = {
         'name': '브이로그·현장 체험 (짧은 컷 + 현장 멘트)', 'target': (60, 70), 'hook': 'visual', 'narration': True,
         'max_silent_visual': 2.0, 'max_shot': 2.0, 'frame': 'auto',
         'order': [], 'note': '60~70초 고정. 1~2초 컷을 이어 붙이고, 같은 동작은 한 컷만, 현장 멘트는 가장 센 한두 마디만 남깁니다.'},
+    'event': {
+        # 행사 브이로그 완성본 1220(tvN 20주년 롯데월드, 20.8초)에서 배운 값: 셀카로 소품 들고 말하는 후킹 → 나레이션 1.25배 →
+        # 행사 장면을 나레이션 단어 경계마다 바꿔 덮음. 무음은 0.01초까지, 장면 영상 현장음은 -20dB.
+        'name': '행사 브이로그 (셀카 후킹 + 나레이션 + 행사 장면)', 'target': (18, 25), 'hook': 'speech', 'narration': True,
+        'max_silent_visual': 2.2, 'max_shot': 2.2, 'frame': 'auto',
+        'order': [], 'note': '20초 안팎, 나레이션 약 1.25배. 셀카 후킹 뒤 사람 많은 현장 → 빈 장면 대비, 무음 0.01초, 장면 현장음 -20dB.'},
     'restaurant': {
         'name': '맛집 리뷰 (짧은 컷 + 먹방 + 나레이션)', 'target': (22, 55), 'hook': 'visual', 'narration': True,
         'max_silent_visual': 3.0, 'max_shot': 4.0, 'frame': 'auto',
@@ -161,6 +167,16 @@ CHANNEL_STYLE = {'multi_product': {'speed': 1.4, 'source_kept_ratio': 0.042, 'au
                  'median_cut': 1.0, 'cuts_per_minute': (28, 48), 'loudness_lufs': (-9.3, -8.6),
                  'caption': {'position': 'center', 'words_per_caption': (2, 5), 'font': 'bold white, black outline'},
                  'structure': ['hook(face or food close-up)', 'cooking/unboxing close-ups', 'eating with face', 'verdict/question to camera']}
+
+# 행사 브이로그(STYLES['event']) 편집 값. 완성본 1220 실측: 20.78초, 표지 포함 19컷, 가장 긴 무음 0.115초, -9.8 LUFS.
+EVENT_PLAYBACK = 1.25      # 나레이션 배속(1.3배는 무음까지 빼면 너무 빠름, 1.2배로 낸 걸 사용자가 약 1.25배로 당김)
+EVENT_PAUSE_KEEP = .05     # 문장 안 쉼을 자를 때 다음 단어 앞에 남기는 여유(약한 첫 자음 'ㄴ' 보호)
+EVENT_PAUSE_MIN = .05      # 이보다 긴 문장 안 쉼은 모두 자른다(남는 틈 약 0.01초)
+SCENE_AUDIO_VOLUME = .1    # 말 없는 장면 영상의 현장음 -20dB(완전 무음은 어색하다는 피드백)
+CHANNEL_STYLE['event_1220'] = {'seconds': 20.78, 'cuts': 19, 'cover_frames': 3, 'playback': 1.25, 'max_silence': 0.115,
+                               'loudness_lufs': -9.8, 'hook': 'selfie holding the prop, lip-synced narration, mirrored, skin retouch 50-60%',
+                               'after_hook': 'crowded sharp scene then an empty scene', 'pan': 'keep the whole camera turn, speed it up',
+                               'scene_audio_db': -20, 'caption': 'spoken wording, <=10 chars, one line, center'}
 
 # 장면 역할 우선순위(한 프레임에 여러 태그가 있을 때)
 VISUAL_ROLES = ['eating', 'crosssection', 'cutting', 'opening', 'cooking', 'packaging']
@@ -396,12 +412,16 @@ def parse_guideline(text, style='oneshot'):
         rules.update(tight=True, no_trim=True, hook='none', protect_silent=False)
         rules['applied'] = [a for a in rules['applied'] if not a.startswith('목표 길이')]
         rules['applied'] += ['문장 사이·문장 안의 무음 제거', '여러 번 말한 문장은 가장 잘 말한 한 번만', '말한 순서 그대로 · 길이 맞추려고 빼지 않음']
+    if style == 'event':
+        # 행사 브이로그(완성본 1220): 나레이션 문장 사이·안의 쉼을 거의 다 빼고, 장면 영상 현장음은 -20dB로 깐다.
+        rules.update(tight=True, event=True)
+        rules['applied'] += ['문장 사이·문장 안 쉼을 0.01초까지 줄임(단어 첫 자음은 살림)', f'말 없는 장면은 현장음 {round(20 * math.log10(SCENE_AUDIO_VOLUME))}dB + 노이즈 제거']
     food = style in ('oneshot', 'product_mukbang', 'cook_mukbang', 'restaurant')
     rules['bites'] = food   # 먹방: 먹는 화면 위에 바로 뒤 소감 목소리를 깐다(시식 나레이션)
     # 목표 길이는 '완성본(배속 후)' 길이다. 사용자는 캡컷에서 배속을 건다(완성본 1123: 1.3배속, 1116: 1.4배속).
     # 그래서 원본에서 남길 분량 = 목표 × 배속. 이전엔 배속 전 길이로 맞춰 맛 평가 문장이 너무 많이 빠졌다(1123 대비 6문장).
     m = re.search(r'(\d(?:\.\d+)?)\s*배(?:속)?', text)
-    rules['playback'] = float(m[1]) if m and 1 <= float(m[1]) <= 2 else (1.0 if re.search(r'배속\s*(없|안|하지)', text) or not food else 1.3)
+    rules['playback'] = float(m[1]) if m and 1 <= float(m[1]) <= 2 else (1.0 if re.search(r'배속\s*(없|안|하지)', text) else EVENT_PLAYBACK if style == 'event' else 1.3 if food else 1.0)
     if rules['playback'] != 1:
         rules['applied'].append(f'목표 길이는 {rules["playback"]:g}배속 후 기준 · 원본 분량 {rules["target"][0] * rules["playback"]:.0f}~{rules["target"][1] * rules["playback"]:.0f}초 남김(배속은 캡컷에서)')
     rules['overlay_eating'] = food and not re.search(r'평가\s*소리.*얹지\s*마|화면\s*바꾸지\s*마', text)
@@ -1031,8 +1051,11 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             # 문장 안의 쉼도 뺀다. 쉼 앞 단어의 말끝은 살린다(말끝 흐림 방지).
             cuts = []
             for a, b in s.get('pauses', []):
-                c0, c1 = (a + speech_tail(envelope, a, .06), b - .08) if quiet else (a + speech_tail(envelope, a), b - pre)
-                if c1 - c0 >= .12:
+                if rules.get('event'):
+                    c0, c1 = a + (speech_tail(envelope, a, .06) if envelope else .06), b - EVENT_PAUSE_KEEP
+                else:
+                    c0, c1 = (a + speech_tail(envelope, a, .06), b - .08) if quiet else (a + speech_tail(envelope, a), b - pre)
+                if c1 - c0 >= (EVENT_PAUSE_MIN if rules.get('event') else .12):
                     cuts.append((c0, c1))
             unit['pauses'] = cuts
         elif s.get('voice'):
@@ -1066,7 +1089,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
                 if x['labels'] == ['chat'] and set(y['labels']) & {'describe', 'compare', 'intro'}:
                     x['labels'], x['role'] = ['describe'], 'describe'
     spans = [(u['speech_start'], u['speech_end']) for u in units]
-    for sh in ([] if rules.get('tight') else shots):   # 말 위주 편집(해석 영상)은 말 없는 장면을 따로 넣지 않는다
+    for sh in ([] if rules.get('tight') and not rules.get('event') else shots):   # 말 위주 편집(해석 영상)은 말 없는 장면을 따로 넣지 않는다
         if sh['role'] not in rules['keep']:
             continue
         # 음성과 겹치는 부분을 빼고 남는 '말 없는' 장면 조각만 별도 단위로
@@ -2236,6 +2259,8 @@ def _merge_clips(kept, assets, rules, fps):
             limit = meta[c['visual_asset_id']]['metadata']['duration']
             c['visual_start'] = max(0., min(c['visual_start'], limit - 2 / fps))
             c['visual_end'] = min(limit, max(c['visual_start'] + 1 / fps, min(c['visual_end'], c['visual_start'] + c['end'] - c['start'])))
+        if rules.get('event') and not any(x['text'] for x in c['guided']['units']):
+            c['volume'], c['denoise'] = SCENE_AUDIO_VOLUME, True   # 말 없는 행사 장면: 현장음 -20dB + 노이즈 제거
         if c['end'] > c['start']:
             out.append(c)
     return out

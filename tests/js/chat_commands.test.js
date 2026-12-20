@@ -34,6 +34,7 @@ const cases=[
  ['몇 개야?',{kind:'info'}],['총 길이 얼마야',{kind:'info'}],
  ['무음 빼줘',{kind:'silence'}],
  ['해석 스타일로 바꿔',{kind:'style',style:'해석',start:false}],
+ ['행사 브이로그로 바꿔',{kind:'style',style:'행사',start:false}],
  ['자동 편집 해줘',{kind:'guided',style:null}],
  ['MP4로 저장해줘',{kind:'export',what:'mp4'}],['SRT 받기',{kind:'export',what:'srt'}],
  ['5번',{kind:'select',ref:'5'}],['3번 보여줘',{kind:'select',ref:'3'}],
