@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ffprobe *)",
+      "mcp__Google_Drive__search_files",
+      "mcp__Google_Drive__get_file_metadata",
+      "mcp__Google_Drive__read_file_content",
+      "mcp__Google_Drive__download_file_content",
+      "mcp__Google_Drive__list_recent_files",
+      "mcp__vidIQ__vidiq_job_poll",
+      "mcp__vidIQ__vidiq_jobs_list",
+      "mcp__vidIQ__vidiq_balance",
+      "mcp__vidIQ__vidiq_media_file_info",
+      "mcp__Higgsfield__jobs_wait",
+      "mcp__Higgsfield__balance",
+      "mcp__Notion__notion-search",
+      "mcp__Notion__notion-fetch"
+    ]
+  }
+}
