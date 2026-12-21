@@ -37,6 +37,7 @@ rest.forEach(e=>guidePane.appendChild(e));
     const sync=()=>box.querySelectorAll('[data-frame]').forEach(b=>b.classList.toggle('active',b.dataset.frame===(frameSel.value==='fill'?'fill':'auto')));
     box.addEventListener('click',e=>{const b=e.target.closest('[data-frame]');if(!b)return;frameSel.value=b.dataset.frame;frameSel.dispatchEvent(new Event('change',{bubbles:true}));sync();});
     frameSel.addEventListener('change',sync);sync();frameLabel.hidden=true;top.appendChild(box);top.appendChild(frameLabel);}
+  const flow=g('#guided-workflow');if(flow)top.appendChild(flow);   // 유형별 작업 순서는 유형 선택 바로 아래
   const textLabel=text?.closest('label');if(textLabel)textLabel.before(top);
   const capBtn=g('#guided-captions');if(capBtn)capBtn.hidden=true;}
 const assets=library?.querySelector('#assets')||q('#assets');

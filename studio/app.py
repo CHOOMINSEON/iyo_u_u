@@ -942,7 +942,8 @@ def edit_script(ident: str, body: ScriptEdit, request: Request):
 @app.get('/api/guided/defaults')
 def guided_defaults():
     return {'guideline': guided.DEFAULT_GUIDELINE, 'guidelines': guided.GUIDELINES, 'old_guidelines': guided.OLD_GUIDELINES, 'styles': [{'key': k, 'name': v['name'], 'note': v['note'], 'target': list(v['target']),
-                                           'narration': v['narration']} for k, v in guided.STYLES.items()]}
+                                           'narration': v['narration'], 'workflow': guided.WORKFLOWS.get(k)} for k, v in guided.STYLES.items()],
+            'common_workflow': guided.WORKFLOWS.get('common'), 'workflow_errors': guided.WORKFLOW_ERRORS}
 
 
 class GuidedEdit(BaseModel):

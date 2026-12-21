@@ -23,6 +23,7 @@ function drawGuided(){
   guidedFormProject=project?.id;
  }
  const style=guidedDefaults.styles.find(s=>s.key===$('guided-style').value);
+ drawWorkflow(style);
  $('guided-style-note').textContent=style?`${style.note} 기본 목표 ${style.target[0]}~${style.target[1]}초. 지침에 길이가 있으면 지침이 우선입니다.`:'영상 개수·말하는 비율·조리/먹는 장면 비율로 5가지 유형 중 하나를 추정합니다. 추정이 틀리면 직접 고르세요.';
  const assets=project?.assets||[];
  guidedAudioSrc=new Set([...guidedAudioSrc].filter(id=>assets.some(a=>a.id===id)));
@@ -161,3 +162,30 @@ function saveStoryboard(){
   try{await mutate(s=>{s.storyboard=text;},false);await saveQueue;$('storyboard-status').textContent='저장됨';}catch(error){$('storyboard-status').textContent='저장 실패';toast(error.message);}},800);
 }
 document.addEventListener('input',e=>{if(e.target.id==='storyboard-text')saveStoryboard();});
+
+
+// 유형별 작업 순서(studio/workflows/*.json): 고른 유형의 단계와 체크리스트. 체크 표시는 프로젝트·유형마다 이 PC에 저장.
+let workflowKey='';
+function drawWorkflow(style){
+ const box=$('guided-workflow');if(!box)return;
+ const flow=style?.workflow,common=guidedDefaults?.common_workflow;
+ const key=(project?.id||'')+'|'+(style?.key||'');
+ if(key===workflowKey)return;workflowKey=key;
+ box.classList.toggle('hidden',!flow);
+ if(!flow){$('guided-workflow-body').innerHTML='';return;}
+ const store='workflow-check:'+(project?.id||'none')+':'+style.key;
+ let done={};try{done=JSON.parse(localStorage.getItem(store)||'{}');}catch(e){}
+ const n=guidedDefaults.styles.indexOf(style)+1;
+ box.querySelector('summary').textContent=`📋 ${n}번 ${flow.name} · 작업 순서와 체크리스트`;
+ const steps=flow.steps.map((s,i)=>`<li><b>${esc(s.title)}</b><ul>${s.do.map(d=>`<li>${esc(d)}</li>`).join('')}</ul></li>`).join('');
+ const checks=[...flow.checklist,...(common?.checklist||[])];
+ $('guided-workflow-body').innerHTML=(flow.summary?`<p class="muted">${esc(flow.summary)}</p>`:'')+
+  `<ol class="wf-steps">${steps}</ol><h4>내보내기 전 체크리스트</h4><div class="wf-checks">`+
+  checks.map((c,i)=>`<label class="check"><input type="checkbox" data-wf-check="${i}" ${done[c]?'checked':''}> ${esc(c)}</label>`).join('')+
+  `</div><p class="muted wf-count"></p>`+(common?`<details class="wf-common"><summary>${esc(common.name)}</summary><ol class="wf-steps">${common.steps.map(s=>`<li><b>${esc(s.title)}</b><ul>${s.do.map(d=>`<li>${esc(d)}</li>`).join('')}</ul></li>`).join('')}</ol></details>`:'');
+ const count=()=>{const all=box.querySelectorAll('[data-wf-check]');box.querySelector('.wf-count').textContent=`${[...all].filter(x=>x.checked).length}/${all.length} 확인`;};
+ box.querySelectorAll('[data-wf-check]').forEach(input=>input.addEventListener('change',()=>{
+  const text=checks[+input.dataset.wfCheck];if(input.checked)done[text]=1;else delete done[text];
+  try{localStorage.setItem(store,JSON.stringify(done));}catch(e){}count();}));
+ count();
+}

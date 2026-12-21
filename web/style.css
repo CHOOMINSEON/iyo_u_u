@@ -400,3 +400,13 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 .bars-stack .speed-bar input[type=range]{width:auto;flex:1 1 200px;min-width:50px;max-width:200px}
 
 .vol-bar .sp-auto{padding:1px 7px;font-size:11px;line-height:1.2;margin-left:2px}
+
+/* 유형별 작업 순서 */
+.guided-workflow{margin:0;border:1px solid var(--line,#334155);border-radius:8px;padding:6px 10px;font-size:11px;line-height:1.6}
+.guided-workflow>summary{cursor:pointer;font-weight:600;font-size:12px}
+.guided-workflow .wf-steps{margin:.4rem 0 .4rem 1.1rem;padding:0}
+.guided-workflow .wf-steps>li{margin:.35rem 0}
+.guided-workflow .wf-steps ul{margin:.15rem 0 0 1rem;padding:0}
+.guided-workflow h4{margin:8px 0 2px;font-size:12px}
+.guided-workflow .wf-checks{display:flex;flex-direction:column;gap:.15rem}
+.guided-workflow .wf-common{margin-top:.4rem}

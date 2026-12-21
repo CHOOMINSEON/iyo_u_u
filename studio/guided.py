@@ -14,7 +14,8 @@ import difflib
 import math
 import re
 
-from .guided_texts import TYPE_GUIDELINES
+from . import workflow_files
+from .guided_texts import OLD_TYPE_GUIDELINES, TYPE_GUIDELINES
 
 # 기본 편집 지침 = 원테이크 먹방 리뷰 지침. 유형별 지침은 guided_texts.TYPE_GUIDELINES.
 DEFAULT_GUIDELINE = TYPE_GUIDELINES['oneshot']
@@ -81,7 +82,7 @@ DEFAULT_GUIDELINE_COMMENTARY_OLD = """영화·TV·애니메이션 해석 영상�
 DEFAULT_GUIDELINE_COMMENTARY = TYPE_GUIDELINES['commentary']
 # 화면용: 유형 키 → 기본 지침. 'old'는 예전 기본 지침들(그대로 저장된 프로젝트는 새 지침으로 바꿔 보여준다).
 GUIDELINES = {'default': DEFAULT_GUIDELINE, **TYPE_GUIDELINES}
-OLD_GUIDELINES = [DEFAULT_GUIDELINE_GENERAL, DEFAULT_GUIDELINE_COMMENTARY_OLD]
+OLD_GUIDELINES = [DEFAULT_GUIDELINE_GENERAL, DEFAULT_GUIDELINE_COMMENTARY_OLD, *OLD_TYPE_GUIDELINES.values()]
 
 
 def storyboard_guideline(guideline, storyboard):
@@ -142,6 +143,10 @@ STYLES = {
         'max_silent_visual': 3.0, 'max_shot': None, 'frame': 'auto',
         'order': [], 'note': '심플 편집: 무음 제거 · 버벅인 부분 제거 · 가장 잘 말한 테이크만 · 말끝 보존 · 순서와 길이 그대로. 작품 장면은 직접 연결합니다.'},
 }
+
+# 유형별 작업 순서(studio/workflows/*.json). settings가 있으면 위 시작값을 덮어쓴다. 사람이 읽는 설명은 docs/워크플로우_*.md.
+WORKFLOWS, WORKFLOW_ERRORS = workflow_files.load()
+workflow_files.apply_settings(STYLES, WORKFLOWS)
 
 # 업로드한 완성본 6개(2026-10~11월, 21~70초)를 측정한 값. 평균 컷 0.9~1.3초(중앙값 0.8~1.1초), 분당 46~66컷,
 # 컷이 가장 길었던 곳은 먹는 장면(최대 7.7초). 자막은 화면 가운데, 흰 글씨+검은 외곽선, 2~5단어씩 끊어 표시.
