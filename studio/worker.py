@@ -777,7 +777,9 @@ def guided_edit(ident, payload):
             rules['post_narration'] = True   # 프로젝트 이름에 '후 나레이션'이 적힌 영상: 첫 부분을 나레이션 자리로 비워 둔다
             rules['applied'].append('프로젝트 이름의 "후 나레이션" → 첫 부분에 나레이션 자리')
         stage_log(ident, '제품 근거 계산 끝')
-        speed = 1.   # 배속은 넣지 않는다(사용자가 캡컷에서 직접 적용)
+        # 배속은 기본으로 넣지 않는다(사용자가 캡컷에서 직접 적용). 지침에 '완성본 전체에 1.3배'가 있으면 프로젝트 배속으로 한 번만
+        # 건다(귀멸의칼날 5종: 컷마다 배속하면 짧은 컷이 기계음 → 완성본에 한 번, 소리는 atempo).
+        speed = float(rules.get('output_speed') or 1.)
         update(ident, .5, '지침에 따라 구간 선택·구성')
         for asset in videos:
             if asset['analysis'].get('words'):
