@@ -22,12 +22,12 @@ def onset(x):
     return int(np.argmax(np.abs(x) > .2)) / 48000
 
 
-def test_tempo_uses_rubberband_when_available():
+def test_tempo_uses_atempo_not_rubberband():
+    """Rubber Band는 사람 귀에 기계음으로 들려서(A/B 확인) 쓰지 않는다."""
     assert media.tempo_filter(1) == 'anull'
-    if media.has_filter('rubberband'):
-        assert media.tempo_filter(1.4).startswith('rubberband=tempo=1.400000')
-    else:
-        assert media.tempo_filter(1.4) == media.atempo_chain(1.4)
+    assert media.tempo_filter(1.4) == media.atempo_chain(1.4) == 'atempo=1.400000'
+    assert 'rubberband' not in media.tempo_filter(1.3, True)
+    assert media.tempo_filter(1.3, True) == f'{media.MONO_IN},atempo=1.300000,{media.MONO_OUT}'
 
 
 @pytest.mark.parametrize('speed', [1.4, 3])

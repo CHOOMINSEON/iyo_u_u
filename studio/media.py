@@ -191,12 +191,10 @@ def has_filter(name):
     return _FILTERS[name]
 
 
-# 배속할 때 목소리가 울렁거리거나 기계음처럼 되지 않게 Rubber Band(고품질 시간 늘이기)를 쓴다. 없으면 atempo.
-# - phase=independent, window=short: 말소리 배음이 덜 뭉개진다(실측: laminar보다 원본에 가까움).
-# - channels=together: 왼쪽·오른쪽을 따로 늘이면 긴 소리에서 두 채널이 조금씩 어긋나
-#   (실측: 60초 처리 시 좌우 상관 0.61까지 떨어짐) 이어폰에서 울렁이는 기계음(플랜저)이 된다.
-RUBBERBAND = 'rubberband=tempo={speed:.6f}:pitchq=quality:phase=independent:window=short:channels=together'
-# 폰 녹음은 대부분 왼쪽·오른쪽이 똑같은 '듀얼 모노'라서, 한 채널로 합쳐 한 번만 늘인 뒤 양쪽에 똑같이 넣는다(좌우 어긋남 0).
+# 배속은 atempo(파형을 이어 붙이는 방식)로 한다. Rubber Band(위상 보코더)는 설정을 바꿔 봐도 사람 귀에
+# 기계음으로 들렸다(2026-12-22 같은 대사로 A/B: rubberband 기계음, 모노 atempo 깨끗).
+# 폰 녹음은 대부분 왼쪽·오른쪽이 똑같은 '듀얼 모노'라서, 한 채널로 합쳐 한 번만 늘인 뒤 양쪽에 똑같이 넣는다
+# (좌우를 따로 늘이면 두 채널이 조금씩 어긋나 이어폰에서 울렁이는 소리가 난다).
 MONO_IN, MONO_OUT = 'pan=mono|c0=0.5*c0+0.5*c1', 'pan=stereo|c0=c0|c1=c0'
 
 
@@ -204,7 +202,7 @@ def tempo_filter(speed, dual_mono=False):
     """배속 필터. dual_mono=True는 좌우가 같은 스테레오 소리에만(모노로 늘인 뒤 다시 양쪽에 똑같이)."""
     if abs(float(speed) - 1) < 1e-9:
         return 'anull'
-    core = RUBBERBAND.format(speed=float(speed)) if has_filter('rubberband') else atempo_chain(speed)
+    core = atempo_chain(speed)
     return f'{MONO_IN},{core},{MONO_OUT}' if dual_mono else core
 
 
