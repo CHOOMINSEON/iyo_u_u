@@ -66,3 +66,46 @@ def test_finish_audio_quiet_mix_is_raised(tmp_path):
            '-c:v', 'libx264', '-c:a', 'pcm_f32le', '-f', 'mov', clip)
     result = media.finish_audio(clip, tmp_path / 'work')
     assert 0 < result['gain'] <= 12
+
+
+def stereo(path, tmp_path):
+    out = tmp_path / 'stereo.raw'
+    ffmpeg('-i', path, '-map', '0:a:0', '-ac', '2', '-ar', '48000', '-f', 'f32le', out)
+    return np.fromfile(out, dtype='<f4').reshape(-1, 2)
+
+
+# 말소리 흉내: 피치가 흔들리는 배음 + 음절처럼 켜졌다 꺼짐
+VOICE = "(0.3*sin(2*PI*(180+30*sin(2*PI*0.7*t))*t)+0.15*sin(2*PI*2*(180+30*sin(2*PI*0.7*t))*t)+0.08*sin(2*PI*3*(180+30*sin(2*PI*0.7*t))*t))*(0.55+0.45*sin(2*PI*4*t))"
+
+
+# 폰 녹음(AAC)처럼 좌우가 '거의' 같다: 아주 작은(약 -60dB) 차이
+PHONE = "0.001*sin(2*PI*3100*t+1)*(0.55+0.45*sin(2*PI*4*t))"
+
+
+def test_dual_mono_detection(tmp_path):
+    same, diff, mono = tmp_path / 'same.wav', tmp_path / 'diff.wav', tmp_path / 'mono.wav'
+    ffmpeg('-f', 'lavfi', '-i', f"aevalsrc='{VOICE}|{VOICE}+{PHONE}':s=48000:d=3", same)
+    ffmpeg('-f', 'lavfi', '-i', f"aevalsrc='{VOICE}|0.3*sin(2*PI*500*t)':s=48000:d=3", diff)
+    ffmpeg('-f', 'lavfi', '-i', f"aevalsrc='{VOICE}':s=48000:d=3", mono)
+    assert media.is_dual_mono(same)
+    assert not media.is_dual_mono(diff)
+    assert not media.is_dual_mono(mono)       # 1채널은 pan 없이 그대로 늘인다
+    assert media.tempo_filter(1.4, True).startswith(media.MONO_IN)
+    assert media.tempo_filter(1.4, False) == media.tempo_filter(1.4)
+
+
+def test_speed_up_keeps_left_right_identical_on_long_phone_audio(tmp_path):
+    """긴(40초) 듀얼 모노 소리를 한 번에 배속해도 왼쪽·오른쪽이 어긋나지 않아야 한다(어긋나면 이어폰에서 기계음)."""
+    clip = tmp_path / 'long.mp4'
+    ffmpeg('-f', 'lavfi', '-i', 'color=c=black:s=160x284:r=30:d=40',
+           '-f', 'lavfi', '-i', f"aevalsrc='{VOICE}|{VOICE}+{PHONE}':s=48000:d=40",
+           '-c:v', 'libx264', '-c:a', 'pcm_f32le', '-f', 'mov', clip)
+    media.speed_up(clip, 1.4, tmp_path / 'work', lossless=True)
+    x = stereo(clip, tmp_path)
+    assert abs(len(x) / 48000 - 40 / 1.4) < .1
+    l, r = x[:, 0], x[:, 1]
+    assert np.max(np.abs(l - r)) < 1e-6   # 모노로 늘여 양쪽에 똑같이 넣었으므로 완전히 같음
+    w = 48000
+    worst = min(float((l[i:i + w] @ r[i:i + w]) / (np.sqrt((l[i:i + w] @ l[i:i + w]) * (r[i:i + w] @ r[i:i + w])) + 1e-12))
+                for i in range(0, len(l) - w, w))
+    assert worst > .999

@@ -158,7 +158,8 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
     if not metadata['has_audio']:
         args += ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']
     audio_map = '0:a:0' if metadata['has_audio'] else ('2:a:0' if visual_source else '1:a:0')
-    audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
+    mono = speed != 1 and metadata['has_audio'] and is_dual_mono(source)
+    audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed, mono)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
                     + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')
                     + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')))   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
     args += ['-t', str(length), '-map', video_map, '-map', audio_map,
@@ -191,15 +192,69 @@ def has_filter(name):
 
 
 # 배속할 때 목소리가 울렁거리거나 기계음처럼 되지 않게 Rubber Band(고품질 시간 늘이기)를 쓴다. 없으면 atempo.
-RUBBERBAND = 'rubberband=tempo={speed:.6f}:pitchq=quality:transients=mixed:detector=compound:phase=laminar'
+# - phase=independent, window=short: 말소리 배음이 덜 뭉개진다(실측: laminar보다 원본에 가까움).
+# - channels=together: 왼쪽·오른쪽을 따로 늘이면 긴 소리에서 두 채널이 조금씩 어긋나
+#   (실측: 60초 처리 시 좌우 상관 0.61까지 떨어짐) 이어폰에서 울렁이는 기계음(플랜저)이 된다.
+RUBBERBAND = 'rubberband=tempo={speed:.6f}:pitchq=quality:phase=independent:window=short:channels=together'
+# 폰 녹음은 대부분 왼쪽·오른쪽이 똑같은 '듀얼 모노'라서, 한 채널로 합쳐 한 번만 늘인 뒤 양쪽에 똑같이 넣는다(좌우 어긋남 0).
+MONO_IN, MONO_OUT = 'pan=mono|c0=0.5*c0+0.5*c1', 'pan=stereo|c0=c0|c1=c0'
 
 
-def tempo_filter(speed):
+def tempo_filter(speed, dual_mono=False):
+    """배속 필터. dual_mono=True는 좌우가 같은 스테레오 소리에만(모노로 늘인 뒤 다시 양쪽에 똑같이)."""
     if abs(float(speed) - 1) < 1e-9:
         return 'anull'
-    if has_filter('rubberband'):
-        return RUBBERBAND.format(speed=float(speed))
-    return atempo_chain(speed)
+    core = RUBBERBAND.format(speed=float(speed)) if has_filter('rubberband') else atempo_chain(speed)
+    return f'{MONO_IN},{core},{MONO_OUT}' if dual_mono else core
+
+
+_DUAL_MONO = {}
+DUAL_MONO_SECONDS = 120     # 앞부분 이만큼으로 판단
+# 좌우 차이(L-R)의 평균 크기가 소리 평균보다 이만큼 이상 작으면 같은 소리로 본다.
+# 폰 녹음(AAC)은 좌우가 비트 단위로 같지 않다: 실측 평균 차이 -52dB, 순간 최고 -31dB → 최고값이 아니라 평균으로 판단.
+DUAL_MONO_DB = -40.
+
+
+def is_dual_mono(path):
+    """소리가 2채널이고 왼쪽·오른쪽이 사실상 똑같은지(폰 녹음 등). 파일별로 한 번만 확인."""
+    path = str(path)
+    try:
+        key = (path, os.path.getmtime(path), os.path.getsize(path))
+    except OSError:
+        return False
+    if key not in _DUAL_MONO:
+        _DUAL_MONO[key] = _check_dual_mono(path)
+    return _DUAL_MONO[key]
+
+
+def _mean_db(path, pan, flags):
+    text = subprocess.run(['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-protocol_whitelist', 'file,pipe', '-t', str(DUAL_MONO_SECONDS),
+                           '-i', path, '-map', '0:a:0', '-af', f'{pan},volumedetect', '-f', 'null', '-'],
+                          capture_output=True, timeout=300, creationflags=flags).stderr.decode('utf-8', 'replace')
+    for line in text.splitlines():
+        if 'mean_volume:' in line:
+            try:
+                return float(line.split('mean_volume:')[1].split()[0])   # 완전히 0이면 -inf
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
+def _check_dual_mono(path):
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+    try:
+        channels = subprocess.run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-select_streams', 'a:0',
+                                   '-show_entries', 'stream=channels', '-of', 'csv=p=0', path],
+                                  capture_output=True, text=True, timeout=60, creationflags=flags).stdout.strip()
+        if channels != '2':
+            return False
+        level = _mean_db(path, 'pan=mono|c0=0.5*c0+0.5*c1', flags)
+        diff = _mean_db(path, 'pan=mono|c0=c0-c1', flags)
+    except Exception:
+        return False
+    if level is None or diff is None or level < -80:   # 소리가 거의 없으면 판단하지 않음
+        return False
+    return diff - level <= DUAL_MONO_DB
 
 
 # 최종 소리: 쇼츠·릴스 기준 음량(-14 LUFS)에 맞추고 최고점에 여유(-1.5dB)를 둬서 업로드 뒤 다시 압축될 때 깨지지 않게 한다.
@@ -267,7 +322,7 @@ def speed_up(path, speed, work, cancelled=lambda: False, quality='standard', los
     graph = f'[0:v]setpts=PTS/{speed:.6f}[v]'
     maps = ['-map', '[v]']
     if info.get('has_audio'):
-        graph += f';[0:a]{tempo_filter(speed)}[a]'
+        graph += f';[0:a]{tempo_filter(speed, is_dual_mono(path))}[a]'   # 완성본 전체를 한 번에: 좌우 같으면 모노로 늘임
         maps += ['-map', '[a]'] + (['-c:a', 'pcm_f32le'] if lossless else ['-c:a', 'aac', '-b:a', '192k'])
     run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-i', path, '-filter_complex', graph, *maps,
                 '-c:v', 'libx264', '-preset', 'fast', '-crf', '18' if quality == 'high' else '20', '-pix_fmt', 'yuv420p',
@@ -304,7 +359,7 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
             video = f'[v{index}]'
         if meta.get('has_audio') and not layer.get('mute'):
             delay = int(round(at * 1000))
-            tempo = (',' + tempo_filter(speed)) if speed != 1 else ''
+            tempo = (',' + tempo_filter(speed, is_dual_mono(layer['source']))) if speed != 1 else ''
             clean = (',' + DENOISE) if layer.get('denoise') else ''
             graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
             audio.append(f'[la{index}]')
