@@ -618,9 +618,41 @@ def join_unfinished(parts, reach=JOIN_REACH):
     return done, skips
 
 
-def split_sentences(words, duration, gap=.7, longest=12., join=False):
+def retime_heads(words, bursts):
+    """구간별로 따로 받아 적은 글자(burst_words)로 문장 첫 단어의 시각을 바로잡는다. (단어, 앞에 붙었던 빈 시간들)
+
+    전체 인식은 다시 말한 문장의 첫 단어를 앞 시도 자리에 적는다: '오직'이 252.8초, 실제 말은 255.8초. '9점'은 504.8초에
+    적혔지만 실제는 505.4초. 그대로 쓰면 말 앞에 빈 소리가 2초 붙는다.
+    """
+    words, skips = [dict(w) for w in words], []
+    for heard in bursts.values():
+        if len(heard) < 2:
+            continue
+        a, b, text = float(heard[0][0]), float(heard[-1][1]), norm(''.join(w[2] for w in heard))
+        best = None
+        for i in range(len(words)):
+            if not a - 3.5 <= words[i]['start'] <= a + .5:
+                continue
+            for j in range(i + 1, min(len(words), i + len(heard) + 3)):
+                if words[j]['end'] > b + 1:
+                    break
+                r = difflib.SequenceMatcher(None, text, norm(''.join(w['text'] for w in words[i:j + 1])), autojunk=False).ratio()
+                if r >= .8 and (best is None or r > best[0]):
+                    best = (r, i)
+        if best and a - words[best[1]]['start'] > .25:
+            i = best[1]
+            if not _same_word(words[i]['text'], heard[0][2]) or words[i + 1]['start'] <= a + .05:
+                continue
+            skips.append((words[i]['start'] - 2, a + .1))   # 따로 받아 적을 때 앞에 0.1초를 붙여 들었다
+            words[i].update(start=a, end=min(words[i + 1]['start'], max(float(heard[0][1]), a + .05)))
+    return words, skips
+
+
+def split_sentences(words, duration, gap=.7, longest=12., join=False, bursts=None):
     """단어(시간 포함) → 문장. 문장 경계는 구두점·무음 간격. 말 도중 재시작도 분리. join: 멈췄다 이어 말한 문장을 붙인다."""
-    parts, bucket = [], []
+    parts, bucket, early = [], [], []
+    if join and bursts:
+        words, early = retime_heads(words, bursts)
 
     def flush():
         if bucket:
@@ -636,6 +668,7 @@ def split_sentences(words, duration, gap=.7, longest=12., join=False):
     result, skips = [], []
     if join:
         parts, skips = join_unfinished([q for p in parts for q in split_unmarked(p)])
+        skips += early
     for part in parts:
         text = ''.join(w['text'] for w in part).strip()
         conf = sum(float(w.get('confidence', 0)) for w in part) / len(part)
@@ -1085,7 +1118,8 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
     """한 원본의 편집 단위(문장 단위 + 음성 없는 보존 장면 단위)."""
     duration = asset['metadata']['duration']
     words = [w for w in asset['analysis'].get('words', []) if 0 <= w['start'] < w['end'] <= duration + .001]
-    sentences = mark_redundant(split_sentences(words, duration, join=bool(rules.get('bite_bed'))))
+    sentences = mark_redundant(split_sentences(words, duration, join=bool(rules.get('bite_bed')),
+                                               bursts=asset['analysis'].get('burst_words')))
     shots = build_shots(frames)
     fast = rules['fast']
     pre = .08 if fast else .12
@@ -1095,7 +1129,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
     prev_end = 0.
     for i, s in enumerate(sentences):
         nxt = sentences[i + 1]['start'] if i + 1 < len(sentences) else duration
-        prev_end = max([prev_end] + [b - .05 for a, b in s.get('skips', []) if b <= s['start'] + .05])
+        prev_end = max([prev_end] + [b - .05 for a, b in s.get('skips', []) if b <= s['start'] + .15])
         if restarts and not any(a < s['end'] and b > s['start'] for a, b in voice) \
                 and any(a < s['end'] and b > s['start'] for a, b in restarts):
             # 같은 말을 반복했다고 이미 뺀 문장(mark_redundant)의 목소리는 이 문장이 다시 쓸 수 있다('이마트24도 허니페어인데' 세 번)
@@ -1221,7 +1255,9 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
         units = _hold_crosssections(units, frames, rules['hold_crosssection'])
     if rules.get('whole_bite') or (rules.get('bite_bed') and bed is None):
         units = _whole_bites(units, frames, voice, asset, duration)
-    if rules.get('bite_bed') and bed is None:   # 단독으로 넣지 않고 맛 평가 소리 아래에 깔 화면 재료로만 쓴다(_bite_bed)
+    if bed is not None:
+        pass
+    elif rules.get('bite_bed'):   # 단독으로 넣지 않고 맛 평가 소리 아래에 깔 화면 재료로만 쓴다(_bite_bed)
         for u in units:
             if u.pop('whole_bite', None):
                 u.pop('bite', None)

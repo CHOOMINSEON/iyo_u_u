@@ -810,17 +810,24 @@ def guided_edit(ident, payload):
             if asset['analysis'].get('words'):
                 asset['_envelope'] = audio_envelope(asset)   # 말끝이 잘리지 않게 실제 음량으로 끝 여유를 정한다
         planned = guided.plan(videos, rules, frames_by_asset, scenes.evidence, before.get('fps', 30), lambda: check_cancel(ident))
-        try:
-            found = find_restarts(ident, videos, planned['clips'])
-        except Cancelled:
-            raise
-        except Exception as exc:   # 다시 말한 곳 찾기가 실패해도 편집은 만든다
-            stage_log(ident, f'다시 말한 곳 찾기 실패: {exc}')
-            found = 0
-        if found:
-            update(ident, .55, f'버벅이며 다시 말한 앞 시도 {found}곳을 빼고 다시 구성')
+        total = 0
+        for turn in range(3):   # 다시 고른 말 근처도 확인한다(새로 들어온 문장에 버벅임이 있을 수 있다)
+            try:
+                found = find_restarts(ident, videos, planned['clips'])
+            except Cancelled:
+                raise
+            except Exception as exc:   # 다시 말한 곳 찾기가 실패해도 편집은 만든다
+                stage_log(ident, f'다시 말한 곳 찾기 실패: {exc}')
+                break
+            if not found and not (rules.get('bite_bed') and turn == 0):   # 첫 단어 시각 보정(retime_heads)은 받아 적은 뒤에만 된다
+                break
+            total += found
+            update(ident, .55, f'버벅이며 다시 말한 앞 시도 {total}곳을 빼고 다시 구성')
             planned = guided.plan(videos, rules, frames_by_asset, scenes.evidence, before.get('fps', 30), lambda: check_cancel(ident))
-            planned['warnings'].append(f'버벅이며 다시 말한 앞 시도 {found}곳은 빼고 마지막(끝까지 말한) 시도만 남겼어요.')
+            if not rules.get('bite_bed'):
+                break
+        if total:
+            planned['warnings'].append(f'버벅이며 다시 말한 앞 시도 {total}곳은 빼고 마지막(끝까지 말한) 시도만 남겼어요.')
         for asset in videos:
             asset.pop('_envelope', None)   # 저장되는 데이터에 섞이지 않게
         lines = []
