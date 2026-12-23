@@ -39,3 +39,28 @@ def test_captions_follow_the_final_cut_style():
 
 def test_no_words_no_captions():
     assert sc.captions_from_words([], 10) == []
+
+
+def _said(*rows):
+    return [{'start': a, 'end': b, 'text': ' ' + t, 'confidence': .9} for t, a, b in rows]
+
+
+def test_caption_does_not_mix_two_sentences_joined_by_a_cut():
+    # 귀멸의칼날 5종 자동 편집: 이어 붙인 컷이라 쉼이 없고 인식기도 마침표를 안 찍어 '버거 제가'가 한 자막이 됐다
+    words = _said(('카이가쿠', 27.3, 27.8), ('스테이크', 27.8, 28.1), ('버거', 28.1, 28.4), ('제가', 28.42, 28.8), ('편의점', 28.8, 29.2), ('햄버거를', 29.2, 29.7))
+    assert any('버거 제가' in c['text'] for c in sc.captions_from_words(words, 40, cuts=[27.0, 28.38]))
+    items = sc.captions_from_words(words, 40, cuts=[27.0, 28.38], breaks=[28.38])
+    assert not any('버거 제가' in c['text'] for c in items), items
+    assert any(c['text'].startswith('제가') and abs(c['start'] - 28.38) < .01 for c in items), items
+    timeline.validate_captions(items, 40)
+
+
+def test_caption_never_flashes():
+    items = [{'start': 51.01, 'end': 51.56, 'text': '밸런스는 나쁘지', 'confidence': .9, 'review': False, 'run': 1},
+             {'start': 51.56, 'end': 51.64, 'text': '않아', 'confidence': .5, 'review': True, 'run': 1},
+             {'start': 51.64, 'end': 52.2, 'text': '이거는 7점', 'confidence': .9, 'review': False, 'run': 2}]
+    out = sc._no_flash([dict(c) for c in items], 8, 1.)
+    assert [c['text'] for c in out] == ['밸런스는 나쁘지 않아', '이거는 7점'] and out[0]['review']
+    items[1]['run'] = 2                                                     # 다른 말이면 합치지 않고 시간을 나눠 받는다
+    out = sc._no_flash([dict(c) for c in items], 8, 1.)
+    assert len(out) == 3 and out[1]['start'] <= 51.35 and out[0]['end'] <= out[1]['start'] and all('run' not in c for c in out)

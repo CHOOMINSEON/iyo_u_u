@@ -431,10 +431,13 @@ def speech_captions(ident, payload):
     finally:
         shutil.rmtree(DATA / 'exports' / ident, ignore_errors=True)
     update(ident, .95, '3/3 · 자막 나누는 중')
+    clips = state['clips']
+    starts = [sum(map(timeline.clip_length, clips[:i])) for i in range(len(clips))]
+    said = [((c.get('guided') or {}).get('units') or [{}])[0].get('text') for c in clips]
     items = [{**c, 'id': db.uid(), 'source_text': c['text'], 'edited': True, 'reviewed': False, 'review_token': '',
               'review_reasons': ['인식 신뢰도가 낮은 단어가 있습니다.'] if c['review'] else [], 'review': True}
              for c in sc.captions_from_words(words, length, payload.get('target', 8), speed=timeline.output_speed(state),
-                                                     cuts=[sum(map(timeline.clip_length, state['clips'][:i])) for i in range(len(state['clips']))])]
+                                                     cuts=starts, breaks=[t for t, a, b in zip(starts[1:], said, said[1:]) if a and b and a != b])]
     with db.connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT state,revision FROM projects WHERE id=?', (payload['project_id'],)).fetchone()

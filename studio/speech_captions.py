@@ -43,6 +43,7 @@ CLAUSE = re.compile(r'[가-힣](?:는데|은데|던데|고요|거나|지고|다�
 # 사용자가 캡컷에서 직접 넣은 자막 99개(귀멸의칼날 5종 최종본, 2026-12-23) 실측
 START_LAG = .12     # 인식기의 단어 시작이 실제 자막 시작보다 평균 0.12초 빠르다(완성본 시간 기준). 그대로 쓰면 자막이 먼저 튀어나온다
 CUT_SNAP = .15      # 자막 99개 중 59개가 컷과 같은 프레임에 바뀐다 → 가까운 컷에 붙인다
+FLASH = .3          # 이보다 짧게 뜨는 자막은 읽을 수 없다(최종본 자막의 가장 짧은 축)
 SHOWN = .65         # 자막 하나가 떠 있는 시간(완성본 기준, 실측 중앙값 0.57초)
 
 
@@ -80,14 +81,39 @@ def _split_run(run, target, max_words, speed=1.):
     return cuts[::-1]
 
 
-def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=(), speed=1.):
+def _no_flash(items, target, speed):
+    """0.3초도 못 떠 있는 자막을 없앤다: 같은 말이면 앞 자막에 붙이고, 아니면 앞 자막의 시간을 나눠 받는다.
+
+    귀멸의칼날 5종 자동 편집: '밸런스는 나쁘지' 다음 '않아'가 바로 뒤 컷에 밀려 0.08초만 번쩍였다.
+    """
+    out = []
+    for k, c in enumerate(items):
+        after = items[k + 1]['start'] if k + 1 < len(items) else c['end']
+        if out and after - c['start'] < FLASH * speed:
+            a = out[-1]
+            if a['run'] == c['run'] and len(a['text']) + 1 + len(c['text']) <= target * 1.7:
+                a.update(end=c['end'], text=a['text'] + ' ' + c['text'], confidence=min(a['confidence'], c['confidence']),
+                         review=a['review'] or c['review'])
+                continue
+            c['start'] = min(c['start'], max(a['start'] + FLASH * speed, after - FLASH * speed))
+            a['end'] = min(a['end'], c['start'])
+        out.append(c)
+    return [{k: v for k, v in c.items() if k != 'run'} for c in out]
+
+
+def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=(), speed=1., breaks=()):
     """단어 → 짧은 한 줄 자막(1~2어절). 쉼·문장 끝에서 먼저 끊고, 말 시작에 맞춰 띄우고, 가까운 컷에 붙인다.
 
+    breaks: 편집본에서 다른 문장으로 넘어가는 컷 시각들. 앞뒤 말을 한 자막에 섞지 않는다('스테이크버거 / 제가 편의점…').
     cuts: 편집본의 컷 시각들(배속 전). speed: 최종 속도. 시간 값들은 완성본 기준이라 배속 전 시간으로 늘려 쓴다."""
     target = max(6, min(30, int(target)))
-    runs, bucket = [], []
-    for w in sorted(words, key=lambda x: x['start']):
-        if bucket and w['start'] - bucket[-1]['end'] > pause:
+    words, runs, bucket, turn = sorted(words, key=lambda x: x['start']), [], [], {}
+    for t in breaks:   # 인식기 시간은 조금씩 어긋난다: 컷에서 가장 가까운 단어 사이에서 끊는다
+        i = min(range(1, len(words)), key=lambda k: abs(words[k]['start'] - t), default=None)
+        if i is not None and abs(words[i]['start'] - t) <= .25 * speed:
+            turn[i] = t
+    for i, w in enumerate(words):
+        if bucket and (w['start'] - bucket[-1]['end'] > pause or i in turn):
             runs.append(bucket)
             bucket = []
         bucket.append(w)
@@ -96,9 +122,10 @@ def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=()
             bucket = []
     if bucket:
         runs.append(bucket)
-    groups = [g for run in runs for g in _split_run(run, target, max_words, speed)]
+    joined = {words[i]['start']: t for i, t in turn.items() if t < words[i]['end']}
+    groups = [(n, g) for n, run in enumerate(runs) for g in _split_run(run, target, max_words, speed)]
     items, cuts, last = [], sorted({0., *cuts}), -1.
-    for g in groups:
+    for n, g in groups:
         text = re.sub(r'\s+', ' ', ''.join(x['text'] for x in g)).strip()
         text = re.sub(r'[.,。]+$', '', text).strip()   # 숏폼 자막은 마침표·쉼표를 빼고 ?!는 둔다
         if not text:
@@ -107,12 +134,15 @@ def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=()
         end = g[-1]['end'] + START_LAG * speed
         start = max(0., g[0]['start'] + START_LAG * speed)
         near = min(cuts, key=lambda c: abs(c - start), default=None)
-        if near is not None and abs(near - start) <= CUT_SNAP * speed and near < end - .1:
+        if g[0]['start'] in joined:   # 이어 붙인 컷에서 시작하는 말은 그 컷과 같이 뜬다
+            start = joined[g[0]['start']]
+        elif near is not None and abs(near - start) <= CUT_SNAP * speed and near < end - .1:
             start = near
         start = min(max(start, last + .1), max(0., length - .1))   # 순서가 뒤집히거나 겹치지 않게
         last = start
         items.append({'start': start, 'end': min(length, max(end, start + .1)), 'text': text,
-                      'confidence': low, 'review': low < .6})
+                      'confidence': low, 'review': low < .6, 'run': n})
+    items = _no_flash(items, target, speed)
     for a, b in zip(items, items[1:] + [None]):
         limit = b['start'] if b else length
         if a['end'] - a['start'] < .6 * speed:
