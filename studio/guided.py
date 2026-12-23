@@ -552,21 +552,112 @@ def take_quality(part):
     return round(score, 3), notes
 
 
-def split_sentences(words, duration, gap=.7, longest=12.):
-    """단어(시간 포함) → 문장. 문장 경계는 구두점·무음 간격. 말 도중 재시작도 분리."""
-    result, bucket = [], []
+JOIN_REACH = 7.   # 문장이 안 끝난 채 멈췄다가 이만큼 안에 다시 이어 말하면 한 문장으로 본다
+
+
+def _unfinished(part):
+    """'속에', '이렇게', '우유랑'처럼 끝맺지 않고 멈춘 말."""
+    last = part[-1]['text'].strip()
+    return not re.search(r'[.?!。…]$', last) and (norm(last)[-1:] not in ENDINGS or last.endswith(','))
+
+
+def _same_word(a, b):
+    a, b = norm(a), norm(b)
+    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= .7))
+
+
+def drop_said_twice(part):
+    """한 문장 안에서 바로 되풀이한 말('먼저 제니츠 먼저 제니츠 커스터드')은 뒤의 것만 남긴다. (남은 단어, 뺀 시간들)"""
+    part, skips, i = list(part), [], 0
+    while i < len(part):
+        for n in (4, 3, 2):
+            j = next((j for j in range(i + n, min(i + 6, len(part) - n + 1))
+                      if all(_same_word(part[i + k]['text'], part[j + k]['text']) for k in range(n))), None)
+            if j is not None:
+                skips.append((float(part[i]['start']), float(part[j]['start'])))
+                del part[i:j]
+                break
+        else:
+            i += 1
+    return part, skips
+
+
+def split_unmarked(part):
+    """인식기가 마침표를 빠뜨린 두 문장('…맛있는 것 같아요 저는 …')을 나눈다. 나눠야 다시 말한 앞 문장을 뺄 수 있다."""
+    out, bucket = [], []
+    for n, w in enumerate(part):
+        bucket.append(w)
+        if len(bucket) >= 2 and len(part) - n - 1 >= 2 and re.search(r'(요|니다)$', norm(w['text'])):
+            out.append(bucket)
+            bucket = []
+    return out + ([bucket] if bucket else [])
+
+
+def join_unfinished(parts, reach=JOIN_REACH):
+    """쉬었다가 이어 말한 문장을 붙인다. 이어 말하며 되풀이한 단어('와 제가 / 제가 편의점')는 앞의 것을 뺀다.
+
+    귀멸의칼날 5종을 실제로 돌려 보니 '속에', '일단', '와 제가'가 따로 떨어져, 뒷말은 빠지고 조각만 남거나 '우유랑 / 먹으면
+    잘 어울릴 것 같아요'의 반쪽이 사라졌다. 이을 말이 없는 한두 단어 조각은 버린다.
+    """
+    out, skips = [], []
+    for part in parts:
+        if out and _unfinished(out[-1]) and float(part[0]['start']) - float(out[-1][-1]['end']) <= reach:
+            head = out[-1]
+            while head and _same_word(head[-1]['text'], part[0]['text']):
+                skips.append((float(head[-1]['start']), float(part[0]['start'])))
+                head = head[:-1]
+            out[-1] = head + part
+        else:
+            out.append(part)
+    done = []
+    for p in out:
+        p, twice = drop_said_twice(p)
+        skips += twice
+        lone = len(p) == 1 and not re.search(r'([.?!。…]|요|다)$', p[0]['text'].strip())   # '이렇게'
+        if not lone and not (len(p) <= 2 and _unfinished(p)):
+            done.append(p)
+    return done, skips
+
+
+def retime_heads(words, bursts):
+    """구간별로 따로 받아 적은 글자(burst_words)로 문장 첫 단어의 시각을 바로잡는다. (단어, 앞에 붙었던 빈 시간들)
+
+    전체 인식은 다시 말한 문장의 첫 단어를 앞 시도 자리에 적는다: '오직'이 252.8초, 실제 말은 255.8초. '9점'은 504.8초에
+    적혔지만 실제는 505.4초. 그대로 쓰면 말 앞에 빈 소리가 2초 붙는다.
+    """
+    words, skips = [dict(w) for w in words], []
+    for heard in bursts.values():
+        if len(heard) < 2:
+            continue
+        a, b, text = float(heard[0][0]), float(heard[-1][1]), norm(''.join(w[2] for w in heard))
+        best = None
+        for i in range(len(words)):
+            if not a - 3.5 <= words[i]['start'] <= a + .5:
+                continue
+            for j in range(i + 1, min(len(words), i + len(heard) + 3)):
+                if words[j]['end'] > b + 1:
+                    break
+                r = difflib.SequenceMatcher(None, text, norm(''.join(w['text'] for w in words[i:j + 1])), autojunk=False).ratio()
+                if r >= .8 and (best is None or r > best[0]):
+                    best = (r, i)
+        if best and a - words[best[1]]['start'] > .25:
+            i = best[1]
+            if not _same_word(words[i]['text'], heard[0][2]) or words[i + 1]['start'] <= a + .05:
+                continue
+            skips.append((max(words[i]['start'] - 2, words[i - 1]['end'] if i else 0.), a + .1))   # 따로 받아 적을 때 앞에 0.1초를 붙여 들었다
+            words[i].update(start=a, end=min(words[i + 1]['start'], max(float(heard[0][1]), a + .05)))
+    return words, skips
+
+
+def split_sentences(words, duration, gap=.7, longest=12., join=False, bursts=None):
+    """단어(시간 포함) → 문장. 문장 경계는 구두점·무음 간격. 말 도중 재시작도 분리. join: 멈췄다 이어 말한 문장을 붙인다."""
+    parts, bucket, early = [], [], []
+    if join and bursts:
+        words, early = retime_heads(words, bursts)
 
     def flush():
         if bucket:
-            for part in split_restarts(bucket):
-                text = ''.join(w['text'] for w in part).strip()
-                if norm(text):
-                    conf = sum(float(w.get('confidence', 0)) for w in part) / len(part)
-                    pauses = [(float(a['end']), float(b['start'])) for a, b in zip(part, part[1:]) if b['start'] - a['end'] > .3]
-                    result.append({'start': float(part[0]['start']), 'end': min(float(duration), float(part[-1]['end'])),
-                                   'text': text, 'confidence': round(conf, 3), 'pauses': pauses,
-                                   'word_times': [(float(w['start']), float(w['end'])) for w in part], **dict(zip(('quality', 'quality_notes'), take_quality(part))),
-                                   **classify(text)})
+            parts.extend(p for p in split_restarts(bucket) if norm(''.join(w['text'] for w in p)))
             bucket.clear()
     for word in words:
         if bucket and (word['start'] - bucket[-1]['end'] > gap or word['end'] - bucket[0]['start'] > longest):
@@ -575,6 +666,20 @@ def split_sentences(words, duration, gap=.7, longest=12.):
         if re.search(r'[.?!。…]$', word['text'].strip()):
             flush()
     flush()
+    result, skips = [], []
+    if join:
+        parts, skips = join_unfinished([q for p in parts for q in split_unmarked(p)])
+        skips += early
+    for part in parts:
+        text = ''.join(w['text'] for w in part).strip()
+        conf = sum(float(w.get('confidence', 0)) for w in part) / len(part)
+        pauses = [(float(a['end']), float(b['start'])) for a, b in zip(part, part[1:]) if b['start'] - a['end'] > .3]
+        result.append({'start': float(part[0]['start']), 'end': min(float(duration), float(part[-1]['end'])),
+                       'text': text, 'confidence': round(conf, 3), 'pauses': pauses,
+                       'word_times': [(float(w['start']), float(w['end'])) for w in part], **dict(zip(('quality', 'quality_notes'), take_quality(part))),
+                       **classify(text)})
+        if skips:   # 뺀 말의 소리도 빠지게(목소리 구간으로 시작·쉼을 다시 잡을 때 되살아나지 않게)
+            result[-1]['skips'] = [(a, b) for a, b in skips if b > result[-1]['start'] - 2 and a < result[-1]['end']]
     return result
 
 
@@ -803,6 +908,37 @@ def find_restarts(bursts, gap=3.):
     return out
 
 
+def broken_tails(bursts, gap=1.2):
+    """말하다 멈추고 앞부분부터 다시 말한 곳 [(시작, 끝)]. bursts: [(시작, 끝, 단어들)], 단어는 따로 받아 적은 [시작, 끝, 글자].
+
+    find_restarts는 첫머리가 같을 때만 잡는다. 귀멸의칼날 5종 자동 편집 소리를 다시 받아 적어 보니 세 곳이 남아 있었다:
+    '김혈의 칸의 콜라오빵도 / 김여래 칼라 콜라보빵도 일반'(인식 글자가 달라 놓침), '저는 제니츠 컷 / 제니츠 크림 카스테라가',
+    '근데 약간 심심한 / 약간 심심한 맛'(가운데부터 다시 말함). 앞 구간의 끝부분이 뒤 구간 첫머리와 비슷하면 그 끝부분을 뺀다.
+    """
+    from .conti import similar
+    said = [(float(a), float(b), w, norm(''.join(t[2] for t in w))) for a, b, w in bursts]
+    said = [t for t in said if len(t[3]) > 2 or norm(t[3])[-1:] in ENDINGS]   # '크흠' 같은 헛기침은 건너뛴다
+    out = []
+    for (a0, a1, x, whole), (b0, _, _, head) in zip(said, said[1:]):
+        if b0 - a1 > 1.5:
+            continue
+        # 구간째 다시 말함('제가 편견을 갖고' / '제 편견을 갖고 햄버거는'): 인식기가 앞 글자를 빠뜨려도 두 글자까지 밀어 맞춘다
+        k = len(whole)
+        if k >= 5 and len(head) > k and any(similar(whole, head[o:o + k]) >= (.6 if k >= 7 and not o else .75) and critical_equal(whole, head[o:o + k])
+                                             for o in range(3) if len(head) >= o + k):
+            out.append((round(a0 - .35, 3), a1))   # 목소리 감지가 놓친 첫 글자('제가')까지
+            continue
+        if b0 - a1 > gap or whole[-1:] in ENDINGS:
+            continue
+        for i in range(1, len(x)):
+            tail = norm(''.join(w[2] for w in x[i:]))
+            k = len(tail)
+            if k >= 4 and len(head) >= k and similar(tail, head[:k]) >= (.6 if k >= 7 else .7) and critical_equal(tail, head[:k]):
+                out.append((round(max(a0, float(x[i][0])), 3), a1))
+                break
+    return out
+
+
 def word_repeats(words, gap=.6):
     """한 숨에 같은 말을 두 번 한 곳의 앞쪽 [(시작, 끝)]. words: 목소리 구간을 따로 받아 적은 단어 [(시작, 끝, 글자)].
 
@@ -920,6 +1056,14 @@ def voiced(analysis):
 
 
 HEAD_MAX = .6   # 목소리(VAD) 시작보다 앞으로 당길 수 있는 최대 거리
+HEAD_FAR = 2.   # 0.6초를 당겨도 아직 말하는 중이면 여기까지 더 찾아본다(조용한 곳을 만날 때만)
+
+
+def _loud(envelope, a, b, share=.6):
+    """a~b초가 대부분 조용하지 않은지."""
+    level = envelope['floor'] + .5 * (envelope['voice'] - envelope['floor'])
+    part = envelope['db'][int(a * envelope['rate']):int(b * envelope['rate'])]
+    return len(part) > 0 and sum(v >= level for v in part) >= share * len(part)
 
 
 def speech_head(envelope, start, lo=0.):
@@ -935,13 +1079,17 @@ def speech_head(envelope, start, lo=0.):
     threshold = envelope['floor'] + .5 * (envelope['voice'] - envelope['floor'])
     i = min(len(db), int(start * rate))
     first, quiet = i, 0
-    for j in range(i - 1, max(-1, int(max(lo, start - HEAD_MAX) * rate) - 1), -1):
+    near, first_near = int((start - HEAD_MAX) * rate), i
+    for j in range(i - 1, max(-1, int(max(lo, start - HEAD_FAR) * rate) - 1), -1):
         if db[j] >= threshold:
             first, quiet = j, 0
+            first_near = j if j >= near else first_near
         else:
             quiet += 1
-            if quiet > 6:
+            if quiet > (6 if j >= near else 12):   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
                 break
+    else:
+        first = first_near   # 조용한 곳을 못 만났다: 말 시작이 아니라 계속되는 소리(씹는 소리 등)
     return max(lo, min(start, first / rate - .05)) if first < i else start
 
 
@@ -1014,7 +1162,8 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
     """한 원본의 편집 단위(문장 단위 + 음성 없는 보존 장면 단위)."""
     duration = asset['metadata']['duration']
     words = [w for w in asset['analysis'].get('words', []) if 0 <= w['start'] < w['end'] <= duration + .001]
-    sentences = mark_redundant(split_sentences(words, duration))
+    sentences = mark_redundant(split_sentences(words, duration, join=bool(rules.get('bite_bed')),
+                                               bursts=asset['analysis'].get('burst_words')))
     shots = build_shots(frames)
     fast = rules['fast']
     pre = .08 if fast else .12
@@ -1024,6 +1173,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
     prev_end = 0.
     for i, s in enumerate(sentences):
         nxt = sentences[i + 1]['start'] if i + 1 < len(sentences) else duration
+        prev_end = max([prev_end] + [b - .05 for a, b in s.get('skips', []) if b <= s['start'] + .15])
         if restarts and not any(a < s['end'] and b > s['start'] for a, b in voice) \
                 and any(a < s['end'] and b > s['start'] for a, b in restarts):
             # 같은 말을 반복했다고 이미 뺀 문장(mark_redundant)의 목소리는 이 문장이 다시 쓸 수 있다('이마트24도 허니페어인데' 세 번)
@@ -1043,6 +1193,9 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             s0 = speech_head(envelope, s0, prev_end)
             gaps = [(a, max(a, speech_head(envelope, b, a))) for a, b in gaps]
             gaps = [(a, b) for a, b in gaps if b - a > .05]
+            if rules.get('bite_bed') and NAME_END.search(s['text']):
+                # '카이가쿠 스테이크버거'의 '쿠 스'처럼 숨으로 내는 소리는 목소리 감지가 놓친다: 이름 안의 소리 나는 틈은 자르지 않는다
+                gaps = [(a, b) for a, b in gaps if b - a > 1.5 or not _loud(envelope, a, b)]
         s['voice'] = (s0, s1, gaps) if (s0, s1) != (s['start'], s['end']) or gaps else None
         prev_end = s1 if s['voice'] else s['end']
     units = []
@@ -1083,7 +1236,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             # 먹방 등: 문장 안에서 0.5초 넘게 멈춘 곳(씹는 중·생각 중)은 0.3초 숨만 남기고 줄인다.
             unit['pauses'] = [(a + PAUSE_KEEP[0], b - PAUSE_KEEP[1]) for a, b in s['pauses']
                               if b - a > PAUSE_LONG and b - PAUSE_KEEP[1] - (a + PAUSE_KEEP[0]) >= .15]
-        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts if x < unit['end'] - .05 and y > unit['start'] + .05]
+        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts + [(a - .03, b - .05) for a, b in s.get('skips', []) if a > unit['start'] + .1] if x < unit['end'] - .05 and y > unit['start'] + .05]
         if inside:
             # 다시 말한 앞 시도·두 번 말한 단어는 말끝 여유 없이 정확히 잘라 낸다(쉼 자르기와 합친다)
             cuts = sorted(list(unit.get('pauses', [])) + inside)
@@ -1142,11 +1295,18 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             if prod:
                 unit['product'] = prod
             units.append(unit)
-    if rules.get('hold_crosssection'):
+    if rules.get('bite_bed'):
+        _name_on_camera(units, frames, voice, envelope)
+    bed = _bed_footage(units, frames, asset, duration) if rules.get('bite_bed') else None
+    if bed is not None:
+        units = [u for u in units if u['kind'] != 'visual'] + bed
+    elif rules.get('hold_crosssection'):
         units = _hold_crosssections(units, frames, rules['hold_crosssection'])
-    if rules.get('whole_bite') or rules.get('bite_bed'):
+    if rules.get('whole_bite') or (rules.get('bite_bed') and bed is None):
         units = _whole_bites(units, frames, voice, asset, duration)
-    if rules.get('bite_bed'):   # 단독으로 넣지 않고 맛 평가 소리 아래에 깔 화면 재료로만 쓴다(_bite_bed)
+    if bed is not None:
+        pass
+    elif rules.get('bite_bed'):   # 단독으로 넣지 않고 맛 평가 소리 아래에 깔 화면 재료로만 쓴다(_bite_bed)
         for u in units:
             if u.pop('whole_bite', None):
                 u.pop('bite', None)
@@ -1180,6 +1340,90 @@ def _hold_crosssections(units, frames, hold):
             u = {**u, 'start': a, 'end': min(p1, a + hold), 'trimmed_tail': None, 'hold': True}
             last = a
         out.append(u)
+    return out
+
+
+NAME_RETAKE = 25.   # 제품 이름을 다시 말한 테이크로 보는 거리(초)
+
+
+def _name_on_camera(units, frames, voice, envelope):
+    """제품 이름을 여러 번 말했으면 포장이 가장 잘 보이는 테이크를 쓴다.
+
+    귀멸의칼날 5종: '카이가쿠 스테이크버거'를 방을 걸어가며 한 번(1263초), 봉지를 들고 한 번(1280초) 말했다. 인식기는 뒤의 것을
+    '스테이크버거.'로만 적어 끊긴 시도로 빠졌고, 완성본에 빈 방이 나왔다. 최종본은 봉지를 든 뒤의 것이다.
+    """
+    def shown(u):
+        rows = [r['similarities'].get('packaging', 0) for r in frames
+                if r.get('similarities') and r['start'] < u['speech_end'] and r['end'] > u['speech_start']]
+        return sum(rows) / len(rows) if rows else None
+    named = [u for u in units if u['kind'] == 'speech' and NAME_END.search(u['text']) and _said(u) <= 5]
+    for i, a in enumerate(named):
+        for b in named[i + 1:]:
+            x, y = norm(a['text']), norm(b['text'])
+            if b['speech_start'] - a['speech_end'] > NAME_RETAKE or a['drop'] and b['drop'] or not (x.endswith(y) or y.endswith(x)):
+                continue
+            pa, pb = shown(a), shown(b)
+            if pa is None or pb is None or abs(pa - pb) < .02:
+                continue
+            good, bad = (b, a) if pb > pa else (a, b)
+            if len(norm(good['text'])) < len(norm(bad['text'])):   # 인식기가 빠뜨린 앞말('카이가쿠')의 소리까지
+                good['text'], good['labels'], good['role'] = bad['text'], bad['labels'], bad['role']
+                reach = [v0 for v0, v1 in voice if good['start'] - 1.2 <= v0 < good['start'] and v1 >= good['start'] - .8]
+                good['start'] = good['speech_start'] = speech_head(envelope, min(reach + [good['start']]))
+            good['drop'], bad['drop'] = None, ('retake', '포장을 들고 말한 테이크를 씀')
+
+
+BED_TAGS = 4        # '먹기' 태그가 이만큼 모여 있어야 먹는 구간으로 본다(포장을 뜯는 장면에도 한두 장은 붙는다)
+BED_TAG_GAP = 15.   # 태그 사이가 이보다 벌어지면 다른 구간
+BED_HOLD_REACH = 90.   # 겹친 단면은 첫 입 앞 이만큼 안에서 찾는다
+
+
+def _bed_footage(units, frames, asset, duration):
+    """맛 평가 아래에 깔 화면: 제품마다 '먹기' 태그가 가장 많이 모인 구간 하나 + 그 직전의 겹친 단면. 태그가 모인 곳이 없으면 None.
+
+    귀멸의칼날 5종을 장면 인식까지 돌려 보니 '말없는 8초 이상 = 먹는 중'이 틀렸다. 말없이 포장을 뜯고 전자레인지를 돌리는
+    시간이 더 길어서, 후킹과 첫 제품 아래에 봉지 뜯는 화면이 깔리고 제품 이름은 '먹기 시작한 뒤의 말'로 잘렸다.
+    '먹기' 태그는 실제 먹방에서 23%, 그 밖에서 1%라서 모인 곳만 보면 다섯 제품 모두 실제 먹방과 맞았다.
+    """
+    groups = []
+    for r in sorted((r for r in frames if 'eating' in (r.get('tags') or {})), key=lambda r: r['start']):
+        if groups and r['start'] - groups[-1][-1]['end'] <= BED_TAG_GAP:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    groups = [g for g in groups if len(g) >= BED_TAGS]
+    if not groups:
+        return None
+    scores = sorted(u['speech_end'] for u in units if u['kind'] == 'speech' and 'score' in u['labels'])
+    picked = {}   # 점수를 말하면 다음 제품. 같은 제품 안에서는 태그가 가장 많은 구간(같으면 평가에 가까운 뒤쪽)
+    for g in groups:
+        k = sum(t <= g[0]['start'] for t in scores)
+        if not scores:
+            k = g[0]['start']
+        if k not in picked or len(g) >= len(picked[k]):
+            picked[k] = g
+    # 소리는 안 쓰는 화면이라 씹는 소리(목소리로 잡힌 것)는 상관없다. 입으로 말하는 화면만 뺀다
+    spoken = [(u['speech_start'], u['speech_end']) for u in units if u['kind'] == 'speech' and u['speech_end'] - u['speech_start'] < 8]
+    out = []
+
+    def add(a, b, role, kind):
+        out.append({'kind': 'visual', 'asset_id': asset['id'], 'filename': asset.get('name', ''), 'start': a, 'end': b, 'role': role,
+                    'labels': [role], 'visual_roles': [role], 'text': '', 'drop': None, 'review': [], 'bed': kind})
+    for g in picked.values():
+        s0, s1 = max(0., g[0]['start'] - BITE_EDGE[0]), min(duration, g[-1]['end'] + BITE_EDGE[1])
+        since = max([t for t in scores if t <= s0] + [0., s0 - BED_HOLD_REACH])
+        cross = [r for r in frames if 'crosssection' in (r.get('tags') or {}) and since <= r['start'] < s0]
+        t = _best_moment(cross, since, s0, ('crosssection', 'cream', 'holding'))
+        if t is None and cross:
+            t = cross[len(cross) // 2]['start']
+        if t is None:
+            t = _best_moment(frames, max(since, s0 - 30), s0 - 1, ('crosssection', 'cream', 'holding'))
+        if t is not None:
+            a = max(since, t - .2)
+            add(a, min(s0, a + BED_HOLD * 1.3), 'crosssection', 'hold')
+        for a, b in _subtract([s0, s1], spoken):
+            if b - a >= 1.5:
+                add(a, b, 'eating', 'bites')
     return out
 
 
@@ -1231,13 +1475,67 @@ def _whole_bites(units, frames, voice, asset, duration):
 
 # 귀멸의칼날 5종 최종본 실측(완성본 시간): 맛 평가 아래 화면 35컷, 컷당 중앙값 0.67초·평균 0.86초, 첫 컷은 겹친 단면 0.4~0.7초
 BED_HOLD = .6
+SPLINTER = .3   # 쉼을 자르고 남은 이보다 짧은 조각은 말이 아니라 숨·입소리다
 BED_SHOT = .9
-BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup', 'intro'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
+BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
 
 
 NAME_END = re.compile(r'(빵|버거|샌드(위치)?|카스[테타]라|케이?크|롤|쿠키|도넛|타르트|파이|크로와상|베이글|김밥|라면|컵밥|도시락|핫도그|떡|젤리|우유|아이스크림|초콜릿)\s*[.,!]?\s*$')
 
 CTA = re.compile(r'댓글.{0,8}(달아|남겨|알려|적어)|(구독|팔로우).{0,12}(부탁|해\s*주|눌러)')
+
+
+TASTED = re.compile(TASTE + r'|맛도|어울|나쁘지|뻑뻑|잘\s*뽑')
+
+
+def _after_bite(kept):
+    """제품별로 먹기 시작한 뒤의 소감은 올리고, 먹기 전 잡담(포장 뜯기·감탄)은 내린다. {id(단위): 가산점}"""
+    out, asset, block, eaten = {}, None, 0, False
+    has = {u['asset_id'] for u in kept if u.get('bed') == 'bites'}
+    for u in sorted((u for u in kept if u['asset_id'] in has), key=lambda u: (u['asset_id'], u['start'])):
+        if u['asset_id'] != asset:
+            asset, block, eaten = u['asset_id'], block + 1, False
+        if u.get('bed') == 'bites':
+            eaten = True
+        elif u['kind'] == 'speech' and 'score' in u['labels']:
+            block, eaten = block + 1, False
+        elif u['kind'] == 'speech':
+            u['taste_of'] = block
+            tasted = set(u['labels']) & {'taste', 'pro', 'con'}
+            if 'wrapup' in u['labels'] or 'conclusion' in u['labels']:
+                continue
+            if eaten and len(u['text'].split()) >= 3 and (tasted or TASTED.search(u['text'])):
+                out[id(u)] = 3.
+            elif not tasted:   # '누구더라?', '편의점 발전 많이 했구나'
+                out[id(u)] = -3.
+    return out
+
+
+def _said(u):
+    """쉼을 뺀 말 길이(초)."""
+    return u['end'] - u['start'] - sum(b - a for a, b in u.get('pauses') or [] if u['start'] < a < b < u['end'])
+
+
+def _anchor_hook(kept):
+    """첫 제품 이름이 나오기 전 도입부: 첫 질문 한 문장과 그 뒤 마지막 완성 문장만 남긴다. (남은 단위, 뺀 단위)
+
+    귀멸의칼날 5종 최종본의 첫 3.9초 = '콜라보빵도 일반 빵처럼 맛있을까요?' + '오직 맛으로만 다섯 종류를 비교해보겠습니다'.
+    실제로 돌려 보니 자동 편집은 질문을 '우선순위 낮은 맛 평가'로 빼고 덜 중요한 부연으로 시작했다.
+    """
+    talk = sorted((u for u in kept if u['kind'] == 'speech'), key=lambda u: u['start'])
+    if len({u['asset_id'] for u in talk}) != 1:
+        return kept, []   # 원본이 여러 개면 어느 영상이 도입부인지 알 수 없다
+    name = next((i for i, u in enumerate(talk) if u.get('named') and not CTA.search(u['text'])), None)
+    zone = talk[:name] if name else []
+    ask = next((u for u in zone if len(u['text'].split()) >= 3 and re.search(r'까요|[?]', u['text'])), None)
+    if not ask:
+        return kept, []
+    after = [u for u in zone if u['start'] > ask['start'] and len(u['text'].split()) >= 3 and u.get('complete')]
+    keep = [ask] + after[-1:]
+    for u in keep:
+        u['intro_anchor'] = True
+    out = [u for u in zone if not any(u is k for k in keep)]
+    return [u for u in kept if not any(u is x for x in out)], out
 
 
 def _anchor_names(kept):
@@ -1250,7 +1548,7 @@ def _anchor_names(kept):
     for asset_id in {u['asset_id'] for u in kept}:
         found, eaten = None, False
         for u in sorted((u for u in kept if u['asset_id'] == asset_id), key=lambda u: u['start']):
-            if u.get('bed'):
+            if u.get('bed') == 'bites':
                 eaten = True
             elif u['kind'] == 'speech' and CTA.search(u['text']):
                 u['intro_anchor'] = u['named'] = True
@@ -1258,7 +1556,7 @@ def _anchor_names(kept):
                 if found:
                     found['intro_anchor'] = found['named'] = True
                 found, eaten = None, False
-            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 4 and NAME_END.search(u['text']) and len(u['text'].split()) >= 2
+            elif (u['kind'] == 'speech' and not eaten and _said(u) <= 5 and NAME_END.search(u['text']) and len(u['text'].split()) >= 2
                   and not set(u['labels']) & {'taste', 'pro', 'con', 'question', 'conclusion', 'repurchase'}):
                 found = u
 
@@ -1566,9 +1864,10 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
                     s += 1.5
                 elif len(u['text'].split()) <= 2:
                     s -= 1.5
-            return s
+            return s + after_bite.get(id(u), 0)
         return VISUAL_WEIGHT.get(u['role'], 1) if u['role'] in rules['keep'] else 1
 
+    after_bite = _after_bite(kept) if rules.get('bite_bed') else {}
     warnings = []
     hook_unit = None
     laid_units = []
@@ -1582,17 +1881,21 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         else:
             warnings.append('지시문의 남길 장면을 절반 이상 찾지 못해 일반 자동 편집으로 만들었어요. 장면 묘사를 더 구체적으로 써 주세요.')
             warnings += scene_warn
-    if rules.get('overlay_eating', True) and not scene_mode:
+    if rules.get('overlay_eating', True) and not scene_mode and not any(u.get('bed') == 'bites' for u in kept):   # 깔 먹는 컷이 있으면 _bite_bed가 한다
         moments = [m for a in assets if a['analysis'].get('words') for m in _eating_moments(a, frames_by_asset.get(a['id'], []))]
         kept, overlaid, laid_units = overlay_eating(kept, extra=moments, eating_only=rules.get('face_talk', False))
         if overlaid:
             notes.append(f'맛 평가 {overlaid}곳에 먹는·단면 화면을 얹었어요(소리는 평가 발화 그대로). 타임라인에서 확인하세요.')
     if rules.get('bite_bed') and not scene_mode:
         _anchor_names(kept)
+        kept, extra = _anchor_hook(kept)
+        removed += [{'asset_id': u['asset_id'], 'filename': u['filename'], 'start': u['start'], 'end': u['end'], 'reason_code': 'hook',
+                     'reason': '후킹은 첫 질문과 마지막 한 문장만 남김', 'text': u['text']} for u in extra]
     if budget(kept) > target_max and not rules.get('no_trim') and not scene_mode:
         # 시식 장면(먹는 순간·표정 반응)은 음성이 없어도 길이 때문에 빼지 않는다(지침: 음성이 없다는 이유만으로 삭제하지 마).
         # 제품마다 처음 들고 설명한 말도 남긴다(소개 → 시식 → 평가 → 점수 구성. '먹방만 넣으면 안 된다').
-        _anchor_product_intros(kept)
+        if not after_bite:   # 먹는 컷을 까는 편집은 이름(_anchor_names)과 제품마다 소감 하나를 따로 지킨다
+            _anchor_product_intros(kept)
         order = sorted((u for u in kept if not (set(u['labels']) & MUST_KEEP) and not u.get('bite') and not u.get('after_bite')
                         and not u.get('intro_anchor') and not u.get('bed')), key=lambda u: (score(u), -length(u)))
         # 말이 이어지는 문장 묶음(끝나지 않은 문장 + 바로 뒤 이어지는 문장)은 같이 빼거나 같이 남긴다.
@@ -1605,12 +1908,17 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
                 group = thought[id(x)] + [z for z in thought[id(y)] if z not in thought[id(x)]]
                 for z in group:
                     thought[id(z)] = group
+        if after_bite:   # 이어진 말은 가장 중요한 문장의 점수로 함께 판단한다('너무 짜거나 느끼해질 수가 있는데 / 피클이 그걸 잡아주는 것 같고요')
+            order.sort(key=lambda u: (max(score(z) for z in thought.get(id(u), [u])), -length(u)))
         for u in order:
             if budget(kept) <= target_max:
                 break
             if u not in kept:
                 continue
             group = thought.get(id(u), [u])
+            if after_bite and any(after_bite.get(id(z), 0) > 0 for z in group) and not any(
+                    x is not z and x not in group and after_bite.get(id(x), 0) > 0 and x.get('taste_of') == z.get('taste_of') for x in kept for z in group):
+                continue   # 제품마다 먹어 본 소감 하나는 남긴다
             if any(set(z['labels']) & MUST_KEEP or z.get('bite') or z.get('after_bite') or z.get('intro_anchor') for z in group):
                 continue
             for z in group:
@@ -1692,6 +2000,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         notes.append(f'같은 장면이 두 번 나오지 않게 겹치는 얹은 화면 {again}개를 뺐어요(그 자리는 원래 화면).')
     kept = _cut_pauses(kept)   # 문장 안 긴 쉼 줄이기(해석 영상은 모든 쉼, 그 외는 0.5초 넘는 쉼)
     if rules.get('bite_bed'):
+        kept = [u for u in kept if u.get('piece') is None or u['end'] - u['start'] >= SPLINTER]   # 쉼 사이에 남은 숨소리 조각
         kept, laid, used = _bite_bed(kept, assets, frames_by_asset, rules)
         laid_units += used
         if laid:
