@@ -64,3 +64,10 @@ def test_caption_never_flashes():
     items[1]['run'] = 2                                                     # 다른 말이면 합치지 않고 시간을 나눠 받는다
     out = sc._no_flash([dict(c) for c in items], 8, 1.)
     assert len(out) == 3 and out[1]['start'] <= 51.35 and out[0]['end'] <= out[1]['start'] and all('run' not in c for c in out)
+
+
+def test_break_follows_the_recognizer_lag():
+    # 인식기는 '저는'을 컷(38.31)보다 0.2초 먼저 적는다. 컷 시각에 가장 가까운 '이'에서 끊으면 '않은데 저는 / 이 피클이'가 된다
+    words = _said(('나쁘지', 37.5, 37.8), ('않은데', 37.8, 38.1), ('저는', 38.1, 38.36), ('이', 38.36, 38.5), ('피클이', 38.5, 39.0))
+    items = sc.captions_from_words(words, 40, cuts=[38.31], breaks=[38.31])
+    assert [c['text'] for c in items][:1] == ['나쁘지 않은데'] and items[1]['text'].startswith('저는') and items[1]['start'] == 38.31, items

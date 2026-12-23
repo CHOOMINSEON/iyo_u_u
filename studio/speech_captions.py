@@ -108,9 +108,10 @@ def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=()
     cuts: 편집본의 컷 시각들(배속 전). speed: 최종 속도. 시간 값들은 완성본 기준이라 배속 전 시간으로 늘려 쓴다."""
     target = max(6, min(30, int(target)))
     words, runs, bucket, turn = sorted(words, key=lambda x: x['start']), [], [], {}
-    for t in breaks:   # 인식기 시간은 조금씩 어긋난다: 컷에서 가장 가까운 단어 사이에서 끊는다
-        i = min(range(1, len(words)), key=lambda k: abs(words[k]['start'] - t), default=None)
-        if i is not None and abs(words[i]['start'] - t) <= .25 * speed:
+    for t in breaks:   # 인식기 시간은 조금씩 어긋난다: 컷에서 가장 가까운 단어 사이(말이 끝난 자리 우선)에서 끊는다
+        off = {k: abs(words[k]['start'] + START_LAG * speed - t) for k in range(1, len(words))}
+        i = min(off, key=lambda k: off[k] - (.15 * speed if GOOD_END.search(words[k - 1]['text'].strip()) else 0), default=None)
+        if i is not None and off[i] <= .3 * speed:
             turn[i] = t
     for i, w in enumerate(words):
         if bucket and (w['start'] - bucket[-1]['end'] > pause or i in turn):
