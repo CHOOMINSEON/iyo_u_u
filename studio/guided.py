@@ -915,18 +915,25 @@ def broken_tails(bursts, gap=1.2):
     '근데 약간 심심한 / 약간 심심한 맛'(가운데부터 다시 말함). 앞 구간의 끝부분이 뒤 구간 첫머리와 비슷하면 그 끝부분을 뺀다.
     """
     from .conti import similar
+    said = [(float(a), float(b), w, norm(''.join(t[2] for t in w))) for a, b, w in bursts]
+    said = [t for t in said if len(t[3]) > 2 or norm(t[3])[-1:] in ENDINGS]   # '크흠' 같은 헛기침은 건너뛴다
     out = []
-    for (a0, a1, x), (b0, _, y) in zip(bursts, bursts[1:]):
-        if not x or not y or b0 - a1 > gap or norm(x[-1][2])[-1:] in ENDINGS:
+    for (a0, a1, x, whole), (b0, _, _, head) in zip(said, said[1:]):
+        if b0 - a1 > 1.5:
             continue
-        head = norm(''.join(w[2] for w in y))
-        for i in range(len(x)):
+        # 구간째 다시 말함('제가 편견을 갖고' / '제 편견을 갖고 햄버거는'): 인식기가 앞 글자를 빠뜨려도 두 글자까지 밀어 맞춘다
+        k = len(whole)
+        if k >= 5 and len(head) > k and any(similar(whole, head[o:o + k]) >= (.6 if k >= 7 and not o else .75) and critical_equal(whole, head[o:o + k])
+                                             for o in range(3) if len(head) >= o + k):
+            out.append((round(a0 - .35, 3), a1))   # 목소리 감지가 놓친 첫 글자('제가')까지
+            continue
+        if b0 - a1 > gap or whole[-1:] in ENDINGS:
+            continue
+        for i in range(1, len(x)):
             tail = norm(''.join(w[2] for w in x[i:]))
             k = len(tail)
-            if k < 4 or len(head) < k:
-                continue
-            if similar(tail, head[:k]) >= (.6 if k >= 7 else .7) and critical_equal(tail, head[:k]):
-                out.append((float(a0) if i == 0 else round(max(float(a0), float(x[i][0])), 3), float(a1)))
+            if k >= 4 and len(head) >= k and similar(tail, head[:k]) >= (.6 if k >= 7 else .7) and critical_equal(tail, head[:k]):
+                out.append((round(max(a0, float(x[i][0])), 3), a1))
                 break
     return out
 
@@ -1051,6 +1058,13 @@ HEAD_MAX = .6   # 목소리(VAD) 시작보다 앞으로 당길 수 있는 최대
 HEAD_FAR = 2.   # 0.6초를 당겨도 아직 말하는 중이면 여기까지 더 찾아본다(조용한 곳을 만날 때만)
 
 
+def _loud(envelope, a, b, share=.6):
+    """a~b초가 대부분 조용하지 않은지."""
+    level = envelope['floor'] + .5 * (envelope['voice'] - envelope['floor'])
+    part = envelope['db'][int(a * envelope['rate']):int(b * envelope['rate'])]
+    return len(part) > 0 and sum(v >= level for v in part) >= share * len(part)
+
+
 def speech_head(envelope, start, lo=0.):
     """목소리(VAD) 시작이 실제 말 시작보다 늦을 때 실제 시작(초).
 
@@ -1071,7 +1085,7 @@ def speech_head(envelope, start, lo=0.):
             first_near = j if j >= near else first_near
         else:
             quiet += 1
-            if quiet > 6:   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
+            if quiet > (6 if j >= near else 12):   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
                 break
     else:
         first = first_near   # 조용한 곳을 못 만났다: 말 시작이 아니라 계속되는 소리(씹는 소리 등)
@@ -1178,6 +1192,9 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             s0 = speech_head(envelope, s0, prev_end)
             gaps = [(a, max(a, speech_head(envelope, b, a))) for a, b in gaps]
             gaps = [(a, b) for a, b in gaps if b - a > .05]
+            if rules.get('bite_bed') and NAME_END.search(s['text']):
+                # '카이가쿠 스테이크버거'의 '쿠 스'처럼 숨으로 내는 소리는 목소리 감지가 놓친다: 이름 안의 소리 나는 틈은 자르지 않는다
+                gaps = [(a, b) for a, b in gaps if b - a > 1.5 or not _loud(envelope, a, b)]
         s['voice'] = (s0, s1, gaps) if (s0, s1) != (s['start'], s['end']) or gaps else None
         prev_end = s1 if s['voice'] else s['end']
     units = []
@@ -1841,7 +1858,8 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
     if budget(kept) > target_max and not rules.get('no_trim') and not scene_mode:
         # 시식 장면(먹는 순간·표정 반응)은 음성이 없어도 길이 때문에 빼지 않는다(지침: 음성이 없다는 이유만으로 삭제하지 마).
         # 제품마다 처음 들고 설명한 말도 남긴다(소개 → 시식 → 평가 → 점수 구성. '먹방만 넣으면 안 된다').
-        _anchor_product_intros(kept)
+        if not after_bite:   # 먹는 컷을 까는 편집은 이름(_anchor_names)과 제품마다 소감 하나를 따로 지킨다
+            _anchor_product_intros(kept)
         order = sorted((u for u in kept if not (set(u['labels']) & MUST_KEEP) and not u.get('bite') and not u.get('after_bite')
                         and not u.get('intro_anchor') and not u.get('bed')), key=lambda u: (score(u), -length(u)))
         # 말이 이어지는 문장 묶음(끝나지 않은 문장 + 바로 뒤 이어지는 문장)은 같이 빼거나 같이 남긴다.
