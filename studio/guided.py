@@ -907,6 +907,30 @@ def find_restarts(bursts, gap=3.):
     return out
 
 
+def broken_tails(bursts, gap=1.2):
+    """말하다 멈추고 앞부분부터 다시 말한 곳 [(시작, 끝)]. bursts: [(시작, 끝, 단어들)], 단어는 따로 받아 적은 [시작, 끝, 글자].
+
+    find_restarts는 첫머리가 같을 때만 잡는다. 귀멸의칼날 5종 자동 편집 소리를 다시 받아 적어 보니 세 곳이 남아 있었다:
+    '김혈의 칸의 콜라오빵도 / 김여래 칼라 콜라보빵도 일반'(인식 글자가 달라 놓침), '저는 제니츠 컷 / 제니츠 크림 카스테라가',
+    '근데 약간 심심한 / 약간 심심한 맛'(가운데부터 다시 말함). 앞 구간의 끝부분이 뒤 구간 첫머리와 비슷하면 그 끝부분을 뺀다.
+    """
+    from .conti import similar
+    out = []
+    for (a0, a1, x), (b0, _, y) in zip(bursts, bursts[1:]):
+        if not x or not y or b0 - a1 > gap or norm(x[-1][2])[-1:] in ENDINGS:
+            continue
+        head = norm(''.join(w[2] for w in y))
+        for i in range(len(x)):
+            tail = norm(''.join(w[2] for w in x[i:]))
+            k = len(tail)
+            if k < 4 or len(head) < k:
+                continue
+            if similar(tail, head[:k]) >= (.6 if k >= 7 else .7) and critical_equal(tail, head[:k]):
+                out.append((float(a0) if i == 0 else round(max(float(a0), float(x[i][0])), 3), float(a1)))
+                break
+    return out
+
+
 def word_repeats(words, gap=.6):
     """한 숨에 같은 말을 두 번 한 곳의 앞쪽 [(시작, 끝)]. words: 목소리 구간을 따로 받아 적은 단어 [(시작, 끝, 글자)].
 
@@ -1396,7 +1420,7 @@ def _whole_bites(units, frames, voice, asset, duration):
 
 # 귀멸의칼날 5종 최종본 실측(완성본 시간): 맛 평가 아래 화면 35컷, 컷당 중앙값 0.67초·평균 0.86초, 첫 컷은 겹친 단면 0.4~0.7초
 BED_HOLD = .6
-SPLINTER = .2   # 쉼을 자르고 남은 이보다 짧은 조각은 말이 아니라 숨·입소리다
+SPLINTER = .3   # 쉼을 자르고 남은 이보다 짧은 조각은 말이 아니라 숨·입소리다
 BED_SHOT = .9
 BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
 

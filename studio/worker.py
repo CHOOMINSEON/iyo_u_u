@@ -645,6 +645,8 @@ def find_restarts(ident, videos, clips):
                 words[f'{a:.2f}'] = [[round(base + float(x.start), 3), round(base + float(x.end), 3), x.word]
                                      for seg in segments for x in (seg.words or [])]
         found = guided.find_restarts([{'start': a, 'end': b, 'text': texts.get(f'{a:.2f}', '')} for a, b in bursts])
+        found += [r for r in guided.broken_tails([(a, b, words.get(f'{a:.2f}', [])) for a, b in bursts])
+                  if not any(x <= r[0] + .05 and y >= r[1] - .05 for x, y in found)]
         for a, b in bursts:   # 한 숨에 같은 단어를 두 번('맛은 맛은'): 앞의 것을 뺀다
             found += guided.word_repeats(words.get(f'{a:.2f}', []))
         old = [tuple(r) for r in analysis.get('restarts') or []]
