@@ -552,7 +552,7 @@ def take_quality(part):
     return round(score, 3), notes
 
 
-JOIN_REACH = 6.   # 문장이 안 끝난 채 멈췄다가 이만큼 안에 다시 이어 말하면 한 문장으로 본다
+JOIN_REACH = 7.   # 문장이 안 끝난 채 멈췄다가 이만큼 안에 다시 이어 말하면 한 문장으로 본다
 
 
 def _unfinished(part):
@@ -1760,7 +1760,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         else:
             warnings.append('지시문의 남길 장면을 절반 이상 찾지 못해 일반 자동 편집으로 만들었어요. 장면 묘사를 더 구체적으로 써 주세요.')
             warnings += scene_warn
-    if rules.get('overlay_eating', True) and not scene_mode:
+    if rules.get('overlay_eating', True) and not scene_mode and not any(u.get('bed') == 'bites' for u in kept):   # 깔 먹는 컷이 있으면 _bite_bed가 한다
         moments = [m for a in assets if a['analysis'].get('words') for m in _eating_moments(a, frames_by_asset.get(a['id'], []))]
         kept, overlaid, laid_units = overlay_eating(kept, extra=moments, eating_only=rules.get('face_talk', False))
         if overlaid:
