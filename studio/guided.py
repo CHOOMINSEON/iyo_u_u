@@ -1235,6 +1235,29 @@ BED_SHOT = .9
 BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup', 'intro'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
 
 
+NAME_END = re.compile(r'(빵|버거|샌드(위치)?|카스[테타]라|케이?크|롤|쿠키|도넛|타르트|파이|크로와상|베이글|김밥|라면|컵밥|도시락|핫도그|떡|젤리|우유|아이스크림|초콜릿)\s*[.,!]?\s*$')
+
+
+def _anchor_names(kept):
+    """제품마다 이름을 말한 장면 하나는 길이를 줄여도 남기고, 봉지를 든 얼굴 화면 그대로 둔다.
+
+    '탄지로 초코 회오리빵'처럼 이름만 말한 짧은 말은 평가도 설명도 아니라 '일반 발화'로 분류된다. 귀멸의칼날 5종 받아쓰기로
+    돌려 보니 이름이 가장 먼저 잘려 나갔다. 먹기 전에 여러 번 말했으면 마지막 것(고쳐 말한 것)을 쓴다.
+    """
+    for asset_id in {u['asset_id'] for u in kept}:
+        found, eaten = None, False
+        for u in sorted((u for u in kept if u['asset_id'] == asset_id), key=lambda u: u['start']):
+            if u.get('bed'):
+                eaten = True
+            elif u['kind'] == 'speech' and 'score' in u['labels']:   # 점수를 말하면 다음 제품
+                if found:
+                    found['intro_anchor'] = found['named'] = True
+                found, eaten = None, False
+            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 3 and NAME_END.search(u['text'])
+                  and not set(u['labels']) & {'taste', 'pro', 'con', 'question', 'conclusion', 'repurchase'}):
+                found = u
+
+
 def _bite_bed(kept, assets, frames_by_asset, rules):
     """맛 평가 소리 아래에 같은 제품의 겹친 단면 → 먹는 컷들을 촬영 순서대로 깐다. (남은 단위, 깐 컷 수, 재료 단위)
 
@@ -1262,7 +1285,7 @@ def _bite_bed(kept, assets, frames_by_asset, rules):
                 continue
             first = footage[0]['start']
             talk = [u for u in block if u['kind'] == 'speech' and u['start'] >= first - .01
-                    and not set(u['labels']) & BED_FACE and not u.get('overlay') and not u.get('montage')]
+                    and not set(u['labels']) & BED_FACE and not u.get('named') and not u.get('overlay') and not u.get('montage')]
             if not talk:
                 lonely += footage
                 continue
@@ -1559,6 +1582,8 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         kept, overlaid, laid_units = overlay_eating(kept, extra=moments, eating_only=rules.get('face_talk', False))
         if overlaid:
             notes.append(f'맛 평가 {overlaid}곳에 먹는·단면 화면을 얹었어요(소리는 평가 발화 그대로). 타임라인에서 확인하세요.')
+    if rules.get('bite_bed') and not scene_mode:
+        _anchor_names(kept)
     if budget(kept) > target_max and not rules.get('no_trim') and not scene_mode:
         # 시식 장면(먹는 순간·표정 반응)은 음성이 없어도 길이 때문에 빼지 않는다(지침: 음성이 없다는 이유만으로 삭제하지 마).
         # 제품마다 처음 들고 설명한 말도 남긴다(소개 → 시식 → 평가 → 점수 구성. '먹방만 넣으면 안 된다').
@@ -1667,7 +1692,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         if laid:
             notes.append(f'맛 평가 소리 아래에 겹친 단면·먹는 컷 {laid}개를 촬영 순서대로 깔았어요(이름·점수·총평은 얼굴). 말없이 먹는 장면은 따로 넣지 않았어요.')
     if rules['style'] == 'product_mukbang' and not rules.get('flip'):
-        notes.append("포장지 글씨가 거꾸로 보이는 셀카 원본이면 화면 탭에서 '좌우반전'을 켜고 '전체에 적용'을 누르세요.")
+        notes.append("포장지 글씨가 거꾸로 보이는 셀카 원본이면 도구 줄의 '⇋ 좌우반전'을 누르세요(전체에 적용돼요).")
     clips = _merge_clips(kept, assets, rules, fps)
     overlays = []
     for o in rules.get('overlays', []):

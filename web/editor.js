@@ -600,7 +600,7 @@ const groups={
   clip:{ids:['clip-label','clip-start','clip-end'],save(){const i=selected,c=project.state.clips[i];if(!c)return;const label=$('clip-label').value,start=+$('clip-start').value,end=+$('clip-end').value,max=project.assets.find(a=>a.id===c.asset_id)?.metadata.duration??Infinity;
     if(!(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=max+.001))throw Error('구간 시작·종료 시간을 확인해 주세요(자동 저장 보류).');
     if(label===(c.label||'')&&start===c.start&&end===c.end)return;return mutate(s=>Object.assign(s.clips[i],{label,start,end}));}},
-  frame:{ids:['frame-mode','frame-x','frame-y','frame-zoom','frame-flip'],save(){const i=selected;if(!project.state.clips[i])return;const f=frameValues();if(JSON.stringify(f)===JSON.stringify(project.state.clips[i].frame))return;return mutate(s=>{s.clips[i].frame=f;});}},
+  frame:{ids:['frame-mode','frame-x','frame-y','frame-zoom'],save(){const i=selected;if(!project.state.clips[i])return;const f=frameValues();if(JSON.stringify(f)===JSON.stringify(project.state.clips[i].frame))return;return mutate(s=>{s.clips[i].frame=f;});}},
   name:{ids:['project-name'],save(){const name=$('project-name').value.trim();if(!name||name===project.name)return;return mutate(()=>{});}},
   corrections:{ids:['corrections'],save(){const v=$('corrections').value;if(v===(project.state.corrections||''))return;return mutate(s=>{s.corrections=v;captionFindings.clear();});}},
   notes:{ids:['vocabulary','reference-script'],save(){const vocabulary=$('vocabulary').value,reference=$('reference-script').value;if(vocabulary===(project.state.vocabulary||'')&&reference===(project.state.reference_script||''))return;return mutate(s=>{s.vocabulary=vocabulary;s.reference_script=reference;},false);}}
@@ -804,6 +804,22 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
     s.rec.stop();}
   btn.addEventListener('click',()=>{if(st)return st.phase==='count'?cancel():stop();start().catch(error=>{if(st){st.stream?.getTracks().forEach(t=>t.stop());st=null;}idle();toast(error.message);});});
   document.addEventListener('keydown',e=>{if(!st)return;if(e.key==='Escape'||e.code==='Space'){e.preventDefault();e.stopImmediatePropagation();st.phase==='count'?cancel():stop();}},true);
+})();
+
+// 좌우반전: 셀카로 찍어 포장지 글씨가 거꾸로 보일 때. 고른 구간이 여러 개면 그 구간만, 아니면 전체에 켜고 끈다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-flip';btn.className='ghost link-toggle';
+  btn.title='포장지 글씨가 거꾸로 보일 때 화면을 좌우로 뒤집어요. 여러 구간을 골랐으면 그 구간만, 아니면 전체에 적용해요.';row.appendChild(btn);
+  const ids=()=>{const cs=project?.state.clips||[];return editMulti.size>1?[...editMulti].map(i=>cs[i]?.id).filter(Boolean):cs.map(c=>c.id);};
+  const items=()=>{const want=new Set(ids());return (project?.state.clips||[]).filter(c=>want.has(c.id));};
+  function refresh(){const it=items();btn.disabled=!it.length;const on=it.length>0&&it.every(c=>c.frame?.flip);btn.classList.toggle('on',on);btn.textContent=on?'⇋ 좌우반전 켜짐':'⇋ 좌우반전';}
+  btn.addEventListener('click',()=>{const it=items();if(!it.length)return;const want=new Set(it.map(c=>c.id)),on=!it.every(c=>c.frame?.flip);
+    mutate(s=>{for(const c of s.clips)if(want.has(c.id)){c.frame={...(c.frame||{mode:'fit',x:.5,y:.5,zoom:1})};if(on)c.frame.flip=true;else delete c.frame.flip;}})
+      .then(()=>{refresh();toast(on?`${it.length}개 구간을 좌우로 뒤집었어요.`:`${it.length}개 구간의 좌우반전을 껐어요.`);}).catch(error=>toast(error.message));});
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  refresh();
 })();
 
 // 노이즈 제거: 선택한 기본 줄 구간·소리 레이어(여러 개면 모두)에 켜고 끈다. 렌더(미리보기 영상·최종 편집본)에 반영된다.

@@ -724,6 +724,27 @@ def test_final_cut_rules_lay_bites_under_taste_talk():
     assert all(abs(x * 100 - round(x * 100)) < 1e-6 for c in clips for x in (c['start'], c['end']))   # 0.01초 단위(프레임 올림 없음)
 
 
+def test_product_names_survive_length_trim():
+    # '탄지로 초코 회오리빵'처럼 이름만 말한 짧은 말은 일반 발화라 가장 먼저 잘렸다(귀멸의칼날 5종 받아쓰기로 확인).
+    words, voice, frames = [], [], []
+    names = ['젠이츠 커스터드 카스테라', '탄지로 초코 회오리빵', '네즈코 베리샌드', '카이가쿠 스테이크 버거', '아카자 치즈 더블 버거']
+    foods = ['우유', '초코', '딸기', '고기', '치즈']
+    feels = ['{}가 진짜 부드럽고 맛있어요.', '저는 {} 향이 너무 좋더라고요.', '{}랑 빵이 제일 잘 어울려서 맛있네요.', '제가 먹어본 {} 중에 달콤하고 좋아요.']
+    for i, name in enumerate(names):
+        t = i * 100.
+        said = [(name, t + 8, t + 10)] + [(x.format(foods[i]), t + 50 + k * 5, t + 54 + k * 5) for k, x in enumerate(feels)] + [('이건 9점 드릴게요.', t + 72, t + 74)]
+        for text, x, y in said:
+            words.append(w(len(words), ' ' + text, x, y))
+            voice.append((x, y - .1))
+        frames += [frame(i * 3, t + 20, t + 21, {'eating': .9}, shot=i * 3), frame(i * 3 + 1, t + 40, t + 41, {'eating': .9}, shot=i * 3 + 1)]
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    out = guided.plan([_voice_asset(words, voice, duration=520)], rules, {'v': frames}, {})
+    assert any('목표 길이' in r['reason'] for r in out['removed'])             # 길이를 줄여야 하는 상황에서
+    for i, name in enumerate(names):
+        own = [c for c in out['clips'] if c['start'] <= i * 100 + 9 <= c['end']]
+        assert own and not own[0].get('visual_asset_id'), name                 # 이름은 얼굴 화면 그대로 남는다
+
+
 def test_bite_without_taste_talk_is_not_lost():
     words = [w(1, ' 먼저 젠이츠 커스터드 카스테라', 2, 5), w(2, ' 이건 9점 드릴게요.', 56, 58)]
     a = _voice_asset(words, [(2, 4.8), (56, 57.8)], duration=70)
