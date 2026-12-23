@@ -613,7 +613,8 @@ def join_unfinished(parts, reach=JOIN_REACH):
     for p in out:
         p, twice = drop_said_twice(p)
         skips += twice
-        if not (len(p) <= 2 and _unfinished(p)):
+        lone = len(p) == 1 and not re.search(r'([.?!。…]|요|다)$', p[0]['text'].strip())   # '이렇게'
+        if not lone and not (len(p) <= 2 and _unfinished(p)):
             done.append(p)
     return done, skips
 
@@ -1294,6 +1295,8 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             if prod:
                 unit['product'] = prod
             units.append(unit)
+    if rules.get('bite_bed'):
+        _name_on_camera(units, frames, voice, envelope)
     bed = _bed_footage(units, frames, asset, duration) if rules.get('bite_bed') else None
     if bed is not None:
         units = [u for u in units if u['kind'] != 'visual'] + bed
@@ -1338,6 +1341,36 @@ def _hold_crosssections(units, frames, hold):
             last = a
         out.append(u)
     return out
+
+
+NAME_RETAKE = 25.   # 제품 이름을 다시 말한 테이크로 보는 거리(초)
+
+
+def _name_on_camera(units, frames, voice, envelope):
+    """제품 이름을 여러 번 말했으면 포장이 가장 잘 보이는 테이크를 쓴다.
+
+    귀멸의칼날 5종: '카이가쿠 스테이크버거'를 방을 걸어가며 한 번(1263초), 봉지를 들고 한 번(1280초) 말했다. 인식기는 뒤의 것을
+    '스테이크버거.'로만 적어 끊긴 시도로 빠졌고, 완성본에 빈 방이 나왔다. 최종본은 봉지를 든 뒤의 것이다.
+    """
+    def shown(u):
+        rows = [r['similarities'].get('packaging', 0) for r in frames
+                if r.get('similarities') and r['start'] < u['speech_end'] and r['end'] > u['speech_start']]
+        return sum(rows) / len(rows) if rows else None
+    named = [u for u in units if u['kind'] == 'speech' and NAME_END.search(u['text']) and _said(u) <= 5]
+    for i, a in enumerate(named):
+        for b in named[i + 1:]:
+            x, y = norm(a['text']), norm(b['text'])
+            if b['speech_start'] - a['speech_end'] > NAME_RETAKE or a['drop'] and b['drop'] or not (x.endswith(y) or y.endswith(x)):
+                continue
+            pa, pb = shown(a), shown(b)
+            if pa is None or pb is None or abs(pa - pb) < .02:
+                continue
+            good, bad = (b, a) if pb > pa else (a, b)
+            if len(norm(good['text'])) < len(norm(bad['text'])):   # 인식기가 빠뜨린 앞말('카이가쿠')의 소리까지
+                good['text'], good['labels'], good['role'] = bad['text'], bad['labels'], bad['role']
+                reach = [v0 for v0, v1 in voice if good['start'] - 1.2 <= v0 < good['start'] and v1 >= good['start'] - .8]
+                good['start'] = good['speech_start'] = speech_head(envelope, min(reach + [good['start']]))
+            good['drop'], bad['drop'] = None, ('retake', '포장을 들고 말한 테이크를 씀')
 
 
 BED_TAGS = 4        # '먹기' 태그가 이만큼 모여 있어야 먹는 구간으로 본다(포장을 뜯는 장면에도 한두 장은 붙는다)
