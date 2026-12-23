@@ -47,7 +47,7 @@ def _said(*rows):
 
 def test_caption_does_not_mix_two_sentences_joined_by_a_cut():
     # 귀멸의칼날 5종 자동 편집: 이어 붙인 컷이라 쉼이 없고 인식기도 마침표를 안 찍어 '버거 제가'가 한 자막이 됐다
-    words = _said(('카이가쿠', 27.3, 27.8), ('스테이크', 27.8, 28.1), ('버거', 28.1, 28.4), ('제가', 28.42, 28.8), ('편의점', 28.8, 29.2), ('햄버거를', 29.2, 29.7))
+    words = _said(('카이가쿠', 27.2, 27.7), ('스테이크', 27.7, 28.0), ('버거', 28.0, 28.26), ('제가', 28.26, 28.7), ('편의점', 28.7, 29.1), ('햄버거를', 29.1, 29.6))
     assert any('버거 제가' in c['text'] for c in sc.captions_from_words(words, 40, cuts=[27.0, 28.38]))
     items = sc.captions_from_words(words, 40, cuts=[27.0, 28.38], breaks=[28.38])
     assert not any('버거 제가' in c['text'] for c in items), items
