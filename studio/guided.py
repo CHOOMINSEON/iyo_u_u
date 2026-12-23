@@ -643,7 +643,7 @@ def retime_heads(words, bursts):
             i = best[1]
             if not _same_word(words[i]['text'], heard[0][2]) or words[i + 1]['start'] <= a + .05:
                 continue
-            skips.append((words[i]['start'] - 2, a + .1))   # 따로 받아 적을 때 앞에 0.1초를 붙여 들었다
+            skips.append((max(words[i]['start'] - 2, words[i - 1]['end'] if i else 0.), a + .1))   # 따로 받아 적을 때 앞에 0.1초를 붙여 들었다
             words[i].update(start=a, end=min(words[i + 1]['start'], max(float(heard[0][1]), a + .05)))
     return words, skips
 
@@ -1189,7 +1189,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             # 먹방 등: 문장 안에서 0.5초 넘게 멈춘 곳(씹는 중·생각 중)은 0.3초 숨만 남기고 줄인다.
             unit['pauses'] = [(a + PAUSE_KEEP[0], b - PAUSE_KEEP[1]) for a, b in s['pauses']
                               if b - a > PAUSE_LONG and b - PAUSE_KEEP[1] - (a + PAUSE_KEEP[0]) >= .15]
-        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts + [(a - .03, b - .05) for a, b in s.get('skips', [])] if x < unit['end'] - .05 and y > unit['start'] + .05]
+        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts + [(a - .03, b - .05) for a, b in s.get('skips', []) if a > unit['start'] + .1] if x < unit['end'] - .05 and y > unit['start'] + .05]
         if inside:
             # 다시 말한 앞 시도·두 번 말한 단어는 말끝 여유 없이 정확히 잘라 낸다(쉼 자르기와 합친다)
             cuts = sorted(list(unit.get('pauses', [])) + inside)
@@ -1406,6 +1406,9 @@ NAME_END = re.compile(r'(빵|버거|샌드(위치)?|카스[테타]라|케이?크
 CTA = re.compile(r'댓글.{0,8}(달아|남겨|알려|적어)|(구독|팔로우).{0,12}(부탁|해\s*주|눌러)')
 
 
+TASTED = re.compile(TASTE + r'|맛도|어울|나쁘지|뻑뻑|잘\s*뽑')
+
+
 def _after_bite(kept):
     """제품별로 먹기 시작한 뒤의 소감은 올리고, 먹기 전 잡담(포장 뜯기·감탄)은 내린다. {id(단위): 가산점}"""
     out, asset, block, eaten = {}, None, 0, False
@@ -1419,8 +1422,8 @@ def _after_bite(kept):
             block, eaten = block + 1, False
         elif u['kind'] == 'speech':
             u['taste_of'] = block
-            if eaten and len(u['text'].split()) >= 3:
-                out[id(u)] = 3.
+            if eaten and len(u['text'].split()) >= 3:   # 맛·식감을 말한 문장이 먼저, '편의점 발전 많이 했구나' 같은 말은 그다음
+                out[id(u)] = 3. if set(u['labels']) & {'taste', 'pro', 'con'} or TASTED.search(u['text']) else -1.
             elif not eaten and not set(u['labels']) & {'taste', 'pro', 'con'}:
                 out[id(u)] = -3.
     return out
