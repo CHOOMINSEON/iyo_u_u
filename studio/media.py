@@ -166,14 +166,16 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
                     + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')))   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
     # 원하는 프레임 수의 반 프레임 앞에서 끊으면 정확히 frames장이 나온다. 원본이 먼저 끝나면 마지막 화면으로 채운다.
     exact = f',tpad=stop_mode=clone:stop_duration=1,setpts=N/({fps}*TB)' if frames else ''
-    args += ['-t', f'{(frames - .5) / fps:.6f}' if frames else str(length), '-map', video_map, '-map', audio_map,
+    sound = ['-map', audio_map, '-af', audio_filter, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+    if audio_raw:
+        sound = ['-an']   # 소리는 PCM으로 따로 쓴다. AAC를 넣으면 앞 여백 0.021초만큼 이어 붙일 때 화면이 뒤로 밀린다.
+    args += ['-t', f'{(frames - .5) / fps:.6f}' if frames else str(length), '-map', video_map,
              '-vf', ('setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration='+str(length)+',' if visual_source else '')
                     + (f'setpts=(PTS-STARTPTS)/{speed:.6f},' if speed != 1 else '') + frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps) + exact,
-             '-af', audio_filter,
              '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'fast', '-crf', '25' if preview else ('18' if quality == 'high' else '21'),
              '-maxrate', '30M' if quality == 'high' else '20M', '-bufsize', '60M' if quality == 'high' else '40M',
              '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-             '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-threads', str(THREADS),
+             *sound, '-threads', str(THREADS),
              '-map_metadata', '-1', '-movflags', '+faststart', output]
     if audio_raw:
         args += ['-t', str(length), '-map', audio_map, '-af', audio_filter, '-ac', '2', '-ar', '48000', '-f', 'f32le', audio_raw]
@@ -316,12 +318,13 @@ def atempo_chain(speed):
     return ','.join(parts)
 
 
-def speed_up(path, speed, work, cancelled=lambda: False, quality='standard', lossless=False):
+def speed_up(path, speed, work, cancelled=lambda: False, quality='standard', lossless=False, fps=30):
     """완성된 MP4 전체에 배속을 건다(목소리 높낮이는 유지). 결과 길이 = 원래 길이 / 배속."""
     path = Path(path)
     info = probe(path)
     sped = path.with_name(path.stem + '.speed.mp4')
-    graph = f'[0:v]setpts=PTS/{speed:.6f}[v]'
+    # 프레임 솎기를 fps 필터로 못 박는다. 맡겨 두면(vfr) 화면이 한 프레임쯤 늦어진다(v4.8 재렌더 실측 0.04초).
+    graph = f'[0:v]setpts=PTS/{speed:.6f},fps={fps}:start_time=0[v]'
     maps = ['-map', '[v]']
     if info.get('has_audio'):
         graph += f';[0:a]{tempo_filter(speed, is_dual_mono(path))}[a]'   # 완성본 전체를 한 번에: 좌우 같으면 모노로 늘임

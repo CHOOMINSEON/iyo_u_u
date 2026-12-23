@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from studio import worker
 from studio.settings import DATA
@@ -21,12 +22,12 @@ def ramp_video(path, seconds=8, rate='30.106'):
                     '-c:v', 'libx264', '-crf', '8', '-c:a', 'aac', str(path)], check=True)
 
 
-def brightness(path):
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0:v:0', '-fps_mode', 'passthrough', '-vf', 'scale=9:16,format=gray',
+def brightness(path):   # 화면을 줄여 읽으면 ffmpeg가 밝기 범위를 바꾸므로 가운데만 그대로 읽는다
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0:v:0', '-fps_mode', 'passthrough', '-vf', 'crop=64:64,extractplanes=y',
                           '-f', 'rawvideo', '-'], capture_output=True, check=True).stdout
     pts = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', str(path)],
                          capture_output=True, check=True, text=True).stdout
-    return np.array([float(x.strip(',')) for x in pts.split()]), np.frombuffer(raw, np.uint8).reshape(-1, 144).mean(1)
+    return np.array([float(x.strip(',')) for x in pts.split()]), np.frombuffer(raw, np.uint8).reshape(-1, 4096).mean(1)
 
 
 def test_piece_frames_follow_the_timeline_not_each_clip():
@@ -37,7 +38,8 @@ def test_piece_frames_follow_the_timeline_not_each_clip():
     assert min(frames) == 0                                              # 한 프레임도 안 되는 컷은 화면을 차지하지 않는다
 
 
-def test_picture_stays_with_voice_over_many_cuts(owner, tmp_path):
+@pytest.mark.parametrize('preview,speed', [(True, 1.), (False, 1.3)])
+def test_picture_stays_with_voice_over_many_cuts(owner, tmp_path, preview, speed):
     source = tmp_path / 'ramp.mp4'
     ramp_video(source)
     p, _ = upload_video(owner, source)
@@ -45,14 +47,15 @@ def test_picture_stays_with_voice_over_many_cuts(owner, tmp_path):
     clips = [{**first, 'id': f'c{i}', 'start': round(.3 + (i * 1.37) % 6, 2), 'label': ''} for i in range(30)]
     for i, c in enumerate(clips):
         c['end'] = round(c['start'] + (.34, .41, .57)[i % 3], 2)
-    state['clips'] = clips
+    state['clips'], state['speed'] = clips, speed
     endpoint = '/api/projects/' + p['id']
     saved = owner.put(endpoint, json={'name': p['name'], 'revision': p['revision'], 'state': state})
     assert saved.status_code == 200, saved.text
-    job = wait_job(owner, owner.post(endpoint + '/render', json={'revision': saved.json()['revision'], 'preview': True}).json()['job_id'])
+    job = wait_job(owner, owner.post(endpoint + '/render', json={'revision': saved.json()['revision'], 'preview': preview}).json()['job_id'])
     assert job['status'] == 'completed', job['message']
     out = DATA / 'exports' / job['id'] / next(f['name'] for f in job['result']['files'] if f['type'] == 'video')
     t, light = brightness(out)
+    t = t * speed                                                        # 완성본 시각 → 배속 전 타임라인 시각
     t0, reference = brightness(source)
     edges = np.concatenate([[0], np.cumsum([c['end'] - c['start'] for c in clips])])
     late = []
@@ -64,4 +67,6 @@ def test_picture_stays_with_voice_over_many_cuts(owner, tmp_path):
     # 밝기 1단계 = 0.04초라 컷 하나의 값은 ±0.06초쯤 흔들린다. 밀림은 뒤로 갈수록 쌓이므로 앞 10컷과 뒤 10컷을 견준다.
     assert abs(late[-10:].mean() - late[:10].mean()) < .03, late.round(3)
     assert abs(late - np.median(late)).max() < .1, late.round(3)
-    assert abs(t[-1] + 1 / 30 - edges[-1]) < .05
+    # 전체가 똑같이 늦는 것도 안 된다: 이어 붙일 때 0.021초, 배속할 때 0.04초 늦던 버그(2026-12-23)
+    assert abs(late.mean()) < .02, late.mean()
+    assert abs(t[-1] + speed / 30 - edges[-1]) < .06

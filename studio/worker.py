@@ -304,7 +304,7 @@ def render(ident, payload):
             check_cancel(ident)
             asset = db.get_asset(clip['asset_id'])
             visual = db.get_asset(clip['visual_asset_id']) if clip.get('visual_asset_id') else None
-            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, frames, 'sync-v3'], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, frames, 'sync-v4'], sort_keys=True).encode()).hexdigest()
             piece = work / f'{key}.mp4'
             clip_length = timeline.clip_length(clip)
             if not piece.exists():
@@ -357,7 +357,7 @@ def render(ident, payload):
             compose_layers(output, layered, work, state.get('fps', 30), state.get('quality', 'standard'), preview, lambda: is_cancelled(ident), lossless=True)
         if speed != 1:
             update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .9, f'{speed:g}배속 적용 중')
-            speed_up(output, speed, work, lambda: is_cancelled(ident), state.get('quality', 'standard'), lossless=True)
+            speed_up(output, speed, work, lambda: is_cancelled(ident), state.get('quality', 'standard'), lossless=True, fps=state.get('fps', 30))
         update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .91, '소리 음량 맞추는 중')
         finish_audio(output, work, lambda: is_cancelled(ident))
         file_list.append({'name': output.name, 'size': output.stat().st_size, 'label': label, 'type': 'video'})
