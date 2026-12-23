@@ -1258,7 +1258,7 @@ def _anchor_names(kept):
                 if found:
                     found['intro_anchor'] = found['named'] = True
                 found, eaten = None, False
-            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 3 and NAME_END.search(u['text']) and len(u['text'].split()) >= 2
+            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 4 and NAME_END.search(u['text']) and len(u['text'].split()) >= 2
                   and not set(u['labels']) & {'taste', 'pro', 'con', 'question', 'conclusion', 'repurchase'}):
                 found = u
 
