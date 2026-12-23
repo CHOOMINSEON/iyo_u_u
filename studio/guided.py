@@ -1048,6 +1048,7 @@ def voiced(analysis):
 
 
 HEAD_MAX = .6   # 목소리(VAD) 시작보다 앞으로 당길 수 있는 최대 거리
+HEAD_FAR = 2.   # 0.6초를 당겨도 아직 말하는 중이면 여기까지 더 찾아본다(조용한 곳을 만날 때만)
 
 
 def speech_head(envelope, start, lo=0.):
@@ -1063,13 +1064,17 @@ def speech_head(envelope, start, lo=0.):
     threshold = envelope['floor'] + .5 * (envelope['voice'] - envelope['floor'])
     i = min(len(db), int(start * rate))
     first, quiet = i, 0
-    for j in range(i - 1, max(-1, int(max(lo, start - HEAD_MAX) * rate) - 1), -1):
+    near, first_near = int((start - HEAD_MAX) * rate), i
+    for j in range(i - 1, max(-1, int(max(lo, start - HEAD_FAR) * rate) - 1), -1):
         if db[j] >= threshold:
             first, quiet = j, 0
+            first_near = j if j >= near else first_near
         else:
             quiet += 1
-            if quiet > 6:
+            if quiet > 6:   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
                 break
+    else:
+        first = first_near   # 조용한 곳을 못 만났다: 말 시작이 아니라 계속되는 소리(씹는 소리 등)
     return max(lo, min(start, first / rate - .05)) if first < i else start
 
 
