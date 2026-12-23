@@ -10,6 +10,7 @@ from pathlib import Path
 os.environ.setdefault('STUDIO_DATA_DIR', tempfile.mkdtemp(prefix='guided-tests-'))
 
 from studio import guided, timeline
+from studio.guided_texts import OLD_TYPE_GUIDELINES
 
 DEFAULT = None
 
@@ -650,7 +651,8 @@ def test_mukbang_eating_shows_under_taste_narration():
     voice = [(2, 4.8), (50, 52.7), (56, 57.8)]
     a = _voice_asset(words, voice, duration=70)
     frames = [frame(1, 40, 41, {'eating': .9}, shot=3)]
-    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    # 귀멸의칼날 5종 이전 지침(지금 기본 지침은 대사를 말하는 원래 장면 그대로 둔다: 아래 테스트)
+    rules = guided.parse_guideline(OLD_TYPE_GUIDELINES['product_mukbang_2026_12_22'], 'product_mukbang')
     out = guided.plan([a], rules, {'v': frames}, {})
     narr = [c for c in out['clips'] if c.get('visual_asset_id')]
     assert len(narr) == 1
@@ -662,6 +664,106 @@ def test_mukbang_eating_shows_under_taste_narration():
     assert not any(c['start'] < 49.5 and c['end'] > 39.5 and not c.get('visual_asset_id') for c in out['clips'])
     # 남은 소감과 점수는 얼굴 화면
     assert any(not c.get('visual_asset_id') and c['start'] <= 57 <= c['end'] for c in out['clips'])
+
+
+
+def test_kimetsu_rules_keep_talk_on_own_shot_and_whole_bite():
+    # 귀멸의칼날 5종(2026-12-21~22) 피드백: 대사는 소리만 떼어 깔지 말고 말하는 원래 장면 그대로,
+    # 반쪽 다 먹는 장면은 첫 입부터 마지막 입까지 통째로(씹는 소리 그대로), 두 쪽 겹친 단면은 움직이는 원래 장면 2.6초(배속 뒤 2초).
+    words = [w(1, ' 오늘은 편의점 신상 빵을 먹어볼게요.', 2, 5), w(2, ' 생각보다 안 뻑뻑하고요 크림이 진짜 맛있어요.', 50, 54),
+             w(3, ' 이건 8점 드릴게요.', 56, 58)]
+    voice = [(2, 4.8), (50, 53.7), (56, 57.8)]
+    a = _voice_asset(words, voice, duration=70)
+    frames = [frame(1, 8, 9, {'crosssection': .9}, shot=1), frame(2, 9, 10, {'crosssection': .8}, shot=1),
+              frame(3, 10, 11, {'crosssection': .9}, shot=1), frame(4, 11, 12, {'crosssection': .9}, shot=1),
+              frame(5, 16, 17, {'eating': .9}, shot=3), frame(6, 30, 31, {'eating': .9}, shot=4),
+              frame(7, 44, 45, {'eating': .9}, shot=5)]
+    # 이 방식은 최종본(2026-12-23)에서 '맛 평가 아래 먹는 컷'으로 바뀌었다. 예전 지침을 그대로 쓰면 예전대로 동작한다.
+    rules = guided.parse_guideline(OLD_TYPE_GUIDELINES['product_mukbang_2026_12_23'], 'product_mukbang')
+    assert rules['talk_on_own_shot'] and rules['whole_bite'] and rules['hold_crosssection'] == 2.6
+    assert rules['sentence_gap'] == .01 and rules['output_speed'] == 1.3 and 'opening' not in rules['keep']
+    out = guided.plan([a], rules, {'v': frames}, {})
+    clips = out['clips']
+    assert not any(c.get('visual_asset_id') and c['visual_asset_id'] == 'v' and c['visual_start'] < 49 and c['start'] >= 49
+                   for c in clips)   # 맛 평가 소리 위에 먹는 화면을 얹지 않는다
+    covered = lambda t: any(c['start'] <= t <= c['end'] and not c.get('visual_asset_id') for c in clips)
+    assert covered(16.5) and covered(30) and covered(44.5)   # 첫 입 ~ 마지막 입까지 통째로
+    hold = [u for u in out['units'] if u['role'] == 'crosssection']
+    assert len(hold) == 1 and abs((hold[0]['end'] - hold[0]['start']) - 2.6) < .05
+    assert covered(52) and covered(57)   # 맛 평가·점수는 말하는 원래 장면
+
+
+
+def test_final_cut_rules_lay_bites_under_taste_talk():
+    # 귀멸의칼날 5종 최종본(2026-12-23, 사용자가 캡컷에서 완성): 이름·점수는 얼굴, 맛 평가 소리 아래에 겹친 단면 → 먹는 컷들을
+    # 촬영 순서대로, 같은 장면 반복 없이, 말없이 먹는 장면은 따로 넣지 않는다.
+    words = [w(1, ' 먼저 젠이츠 커스터드 카스테라', 2, 5), w(2, ' 생각보다 안 뻑뻑하고요 크림이 진짜 맛있어요.', 50, 55),
+             w(3, ' 이건 9점 드릴게요.', 56, 58), w(4, ' 탄지로 초코 회오리빵', 70, 73),
+             w(5, ' 살짝 뻑뻑한 감은 있는데 초코 맛있어요.', 110, 114), w(6, ' 이건 7점 드릴게요.', 116, 118)]
+    voice = [(2, 4.8), (50, 54.8), (56, 57.8), (70, 72.8), (110, 113.8), (116, 117.8)]
+    a = _voice_asset(words, voice, duration=130)
+    frames = [frame(1, 8, 9, {'crosssection': .9}, shot=1), frame(2, 9, 10, {'crosssection': .9}, shot=1),
+              frame(3, 16, 17, {'eating': .9}, shot=3), frame(4, 30, 31, {'eating': .9}, shot=4), frame(5, 44, 45, {'eating': .9}, shot=5),
+              frame(6, 80, 81, {'eating': .9}, shot=6), frame(7, 104, 105, {'eating': .9}, shot=7)]
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    assert rules['bite_bed'] and not rules['whole_bite'] and not rules['talk_on_own_shot'] and rules['output_speed'] == 1.3
+    out = guided.plan([a], rules, {'v': frames}, {})
+    clips = out['clips']
+    laid = [c for c in clips if c.get('visual_asset_id')]
+    first, second = [c for c in laid if c['start'] < 56], [c for c in laid if c['start'] > 100]
+    assert len(first) >= 3 and len(second) >= 2
+    assert 8 <= first[0]['visual_start'] < 11                                      # 첫 화면은 겹친 단면
+    assert all(15 <= c['visual_start'] < 50 for c in first[1:])                    # 그다음은 이 제품을 먹는 장면
+    assert all(79 <= c['visual_start'] < 110 for c in second)                      # 다른 제품 화면이 섞이지 않는다
+    for group in (first[1:], second):
+        assert all(x['visual_end'] <= y['visual_start'] + 1e-6 for x, y in zip(group, group[1:]))   # 촬영 순서 · 반복 없음
+    assert all(c['visual_end'] - c['visual_start'] > c['end'] - c['start'] - .02 for c in laid)     # 멈춘 화면 없음
+    own = lambda t: any(c['start'] <= t <= c['end'] and not c.get('visual_asset_id') for c in clips)
+    assert own(3) and own(57) and own(71) and own(117)                             # 이름·점수는 말하는 원래 장면
+    assert not own(30) and not own(9)                                              # 말없이 먹는 장면·단면을 따로 넣지 않는다
+    assert all(abs(x * 100 - round(x * 100)) < 1e-6 for c in clips for x in (c['start'], c['end']))   # 0.01초 단위(프레임 올림 없음)
+
+
+def test_product_names_survive_length_trim():
+    # '탄지로 초코 회오리빵'처럼 이름만 말한 짧은 말은 일반 발화라 가장 먼저 잘렸다(귀멸의칼날 5종 받아쓰기로 확인).
+    words, voice, frames = [], [], []
+    names = ['젠이츠 커스터드 카스테라', '탄지로 초코 회오리빵', '네즈코 베리샌드', '카이가쿠 스테이크 버거', '아카자 치즈 더블 버거']
+    foods = ['우유', '초코', '딸기', '고기', '치즈']
+    feels = ['{}가 진짜 부드럽고 맛있어요.', '저는 {} 향이 너무 좋더라고요.', '{}랑 빵이 제일 잘 어울려서 맛있네요.', '제가 먹어본 {} 중에 달콤하고 좋아요.']
+    for i, name in enumerate(names):
+        t = i * 100.
+        said = [(name, t + 8, t + 10), ('빵,', t + 14, t + 14.5)] + [(x.format(foods[i]), t + 50 + k * 5, t + 54 + k * 5) for k, x in enumerate(feels)] + [('이건 9점 드릴게요.', t + 72, t + 74)]
+        for text, x, y in said:
+            words.append(w(len(words), ' ' + text, x, y))
+            voice.append((x, y - .1))
+        if i == 4:
+            words.append(w(len(words), ' 댓글로 달아주세요 구독, 팔로우 부탁드립니다!', t + 80, t + 84))
+            voice.append((t + 80, t + 83.9))
+        frames += [frame(i * 3, t + 20, t + 21, {'eating': .9}, shot=i * 3), frame(i * 3 + 1, t + 40, t + 41, {'eating': .9}, shot=i * 3 + 1)]
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    out = guided.plan([_voice_asset(words, voice, duration=520)], rules, {'v': frames}, {})
+    assert any('목표 길이' in r['reason'] for r in out['removed'])             # 길이를 줄여야 하는 상황에서
+    for i, name in enumerate(names):
+        own = [c for c in out['clips'] if c['start'] <= i * 100 + 9 <= c['end']]
+        assert own and not own[0].get('visual_asset_id'), name                 # 이름은 얼굴 화면 그대로 남는다
+    assert any(c['start'] <= 482 <= c['end'] for c in out['clips'])            # 끝의 댓글·구독 한마디도 남는다
+
+
+def test_bite_without_taste_talk_is_not_lost():
+    words = [w(1, ' 먼저 젠이츠 커스터드 카스테라', 2, 5), w(2, ' 이건 9점 드릴게요.', 56, 58)]
+    a = _voice_asset(words, [(2, 4.8), (56, 57.8)], duration=70)
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    out = guided.plan([a], rules, {'v': [frame(1, 20, 21, {'eating': .9}, shot=3), frame(2, 40, 41, {'eating': .9}, shot=4)]}, {})
+    eat = [c for c in out['clips'] if 15 < c['start'] < 50]
+    assert len(eat) == 1 and eat[0]['end'] - eat[0]['start'] <= 2.05   # 깔 말이 없으면 한입만 남긴다
+
+
+def test_mirror_only_when_asked():
+    base = guided.default_for('product_mukbang')
+    asset_ = {'metadata': {'width': 1080, 'height': 1920}}
+    assert 'flip' not in guided._frame_for(asset_, guided.parse_guideline(base, 'product_mukbang'))
+    for text in (base.rstrip() + ' 예', base + '\n좌우반전해줘'):
+        assert guided._frame_for(asset_, guided.parse_guideline(text, 'product_mukbang'))['flip'] is True
 
 
 def test_product_intro_and_ingredients_survive_length_trim():
@@ -1022,3 +1124,24 @@ def test_pause_trim_matches_finished_videos():
     assert sum(guided.PAUSE_KEEP) < .2
     m = guided.CHANNEL_STYLE['measured_2026h2']
     assert m['max_silence'] < .2 and m['speech_coverage'] > .9
+
+
+def test_sentence_gap_follows_guideline():
+    # 귀멸의칼날 5종 '말사이 공백도 0.01초로 해줘 단어는 괜찮은데 문장 끊을때!!': 문장 사이 쉼은 소리 끝 + 0.01초
+    import numpy as np
+    db = np.full(6000, 40., dtype=np.float32)
+    for a, b in ((1000, 1150), (1400, 1520)):
+        db[a:b] = 80.
+    words = [{'id': 'a', 'text': ' 소금우유는 맛있어요.', 'start': 10.0, 'end': 11.5, 'confidence': .95},
+             {'id': 'b', 'text': ' 밀크초콜릿이에요.', 'start': 14.0, 'end': 15.2, 'confidence': .95}]
+
+    def gaps(text):
+        a = asset(words, 60)
+        a['analysis']['speech'] = [[10.0, 11.5], [14.0, 15.2]]
+        a['_envelope'] = {'rate': 100, 'db': db, 'floor': 40., 'voice': 80.}
+        clips = guided.plan([a], guided.parse_guideline(text, 'oneshot'), {'v': []}, {})['clips']
+        return sum(c['end'] - c['start'] for c in clips) - (1.5 + 1.2)
+
+    tight = gaps(default_guideline() + '\n문장과 문장 사이 쉼은 0.01초')
+    assert guided.parse_guideline('문장과 문장 사이 쉼은 0.01초', 'oneshot')['sentence_gap'] == .01
+    assert tight < gaps(default_guideline()) and tight < .15, tight

@@ -36,24 +36,40 @@ def transcribe(model, audio, prompt='', hotwords='', beam=5, cancelled=lambda: N
 
 
 GOOD_END = re.compile(r'(요|다|고|데|서|면|죠|네|까|게|지|니다|는데|은데|니까|거든|어|아)[?!.,~]*$')
+JOSA = re.compile(r'(은|는|이|가|을|를|도|만|에|로|랑|의|보다|처럼|한|것)[?!.,~]*$')
+SENTENCE = re.compile(r'(?:[가-힣](?:요|죠|네|까)|니다)[?!.,~]*$')   # 문장이 끝나는 어절(…요/니다)
+CLAUSE = re.compile(r'[가-힣](?:는데|은데|던데|고요|거나|지고|다면|라면|하면)[?!.,~]*$')   # 이어 말하는 끝
+
+# 사용자가 캡컷에서 직접 넣은 자막 99개(귀멸의칼날 5종 최종본, 2026-12-23) 실측
+START_LAG = .12     # 인식기의 단어 시작이 실제 자막 시작보다 평균 0.12초 빠르다(완성본 시간 기준). 그대로 쓰면 자막이 먼저 튀어나온다
+CUT_SNAP = .15      # 자막 99개 중 59개가 컷과 같은 프레임에 바뀐다 → 가까운 컷에 붙인다
+SHOWN = .65         # 자막 하나가 떠 있는 시간(완성본 기준, 실측 중앙값 0.57초)
 
 
-def _split_run(run, target, max_words):
-    """쉼 없이 이어진 말 한 덩어리를 자막 여러 개로 나눈다. 길이가 고르고, 말 끝(~요·~고·~데)에서 끊기게
-    (실측: 글자 수로만 끊으니 '하고요', '같아요'만 따로 나오고 '이번엔 비비고 건데 약간'처럼 문장 중간에서 끊겼다)."""
+def _split_run(run, target, max_words, speed=1.):
+    """쉼 없이 이어진 말 한 덩어리를 짧은 자막 여러 개로 나눈다(1~2어절, 말 끝·조사에서 끊기).
+
+    최종본 자막과 끊는 자리 일치율(F1): 예전 방식(목표 14자) 0.55 → 0.86. 글자 수만 보지 않고 떠 있는 시간도 같이 본다
+    (천천히 말한 '퀄리티가'는 혼자, 빨리 말한 '진짜 잘 어울려요'는 세 어절).
+    """
     n = len(run)
-    size = [len(w['text'].strip()) for w in run]
+    texts = [w['text'].strip() for w in run]
+    size = [len(t) for t in texts]
+    aim = max(4., target * .75)
     best = [(0., None)] + [(float('inf'), None)] * n
     for j in range(1, n + 1):
         for i in range(max(0, j - max_words), j):
             chars = sum(size[i:j]) + (j - i - 1)
-            if chars > target + 3 and j - i > 1:
+            if chars > target * 1.5 and j - i > 1:
                 continue
-            cost = best[i][0] + (target * .8 - chars) ** 2 / target
-            if j < n and not GOOD_END.search(run[j - 1]['text'].strip()):
-                cost += 6   # 말 중간에서 끊김
-            if j - i == 1 and size[i] <= 3 and n > 1:
-                cost += 8   # 한 어절짜리 짧은 자막
+            seconds = (run[j - 1]['end'] - run[i]['start']) / speed
+            cost = best[i][0] + (aim - chars) ** 2 / aim + 6.8 * (seconds - SHOWN) ** 2
+            if j < n and not GOOD_END.search(texts[j - 1]):
+                cost += 2 if JOSA.search(texts[j - 1]) else 4   # 말 중간에서 끊김
+            if j - i == 1 and size[i] <= 2 and n > 1:
+                cost += 2   # 한두 글자만 따로
+            for k in range(i, j - 1):   # 문장이 끝났는데 다음 말까지 한 자막에 담지 않는다('같아요 맛있습니다')
+                cost += 8 if SENTENCE.search(texts[k]) else 4 if CLAUSE.search(texts[k]) else 0
             if cost < best[j][0]:
                 best[j] = (cost, i)
     cuts, j = [], n
@@ -64,9 +80,11 @@ def _split_run(run, target, max_words):
     return cuts[::-1]
 
 
-def captions_from_words(words, length, target=14, max_words=4, pause=.35):
-    """단어 → 짧은 한 줄 자막(2~4어절, 한 문장만). 쉼·문장 끝에서 먼저 끊고, 긴 말은 고르게 나눈다."""
-    target = max(8, min(30, int(target)))
+def captions_from_words(words, length, target=8, max_words=4, pause=.35, cuts=(), speed=1.):
+    """단어 → 짧은 한 줄 자막(1~2어절). 쉼·문장 끝에서 먼저 끊고, 말 시작에 맞춰 띄우고, 가까운 컷에 붙인다.
+
+    cuts: 편집본의 컷 시각들(배속 전). speed: 최종 속도. 시간 값들은 완성본 기준이라 배속 전 시간으로 늘려 쓴다."""
+    target = max(6, min(30, int(target)))
     runs, bucket = [], []
     for w in sorted(words, key=lambda x: x['start']):
         if bucket and w['start'] - bucket[-1]['end'] > pause:
@@ -78,22 +96,29 @@ def captions_from_words(words, length, target=14, max_words=4, pause=.35):
             bucket = []
     if bucket:
         runs.append(bucket)
-    groups = [g for run in runs for g in _split_run(run, target, max_words)]
-    items = []
+    groups = [g for run in runs for g in _split_run(run, target, max_words, speed)]
+    items, cuts, last = [], sorted({0., *cuts}), -1.
     for g in groups:
         text = re.sub(r'\s+', ' ', ''.join(x['text'] for x in g)).strip()
         text = re.sub(r'[.,。]+$', '', text).strip()   # 숏폼 자막은 마침표·쉼표를 빼고 ?!는 둔다
         if not text:
             continue
         low = min(x['confidence'] for x in g)
-        items.append({'start': max(0., g[0]['start']), 'end': min(length, g[-1]['end']), 'text': text,
+        end = g[-1]['end'] + START_LAG * speed
+        start = max(0., g[0]['start'] + START_LAG * speed)
+        near = min(cuts, key=lambda c: abs(c - start), default=None)
+        if near is not None and abs(near - start) <= CUT_SNAP * speed and near < end - .1:
+            start = near
+        start = min(max(start, last + .1), max(0., length - .1))   # 순서가 뒤집히거나 겹치지 않게
+        last = start
+        items.append({'start': start, 'end': min(length, max(end, start + .1)), 'text': text,
                       'confidence': low, 'review': low < .6})
     for a, b in zip(items, items[1:] + [None]):
         limit = b['start'] if b else length
-        if a['end'] - a['start'] < .6:
-            a['end'] = min(limit, a['start'] + .6)   # 너무 빨리 사라지지 않게 최소 0.6초
-        if b and 0 < b['start'] - a['end'] < .25:
-            a['end'] = b['start']                    # 짧은 틈은 메워 깜박이지 않게
+        if a['end'] - a['start'] < .6 * speed:
+            a['end'] = min(limit, a['start'] + .6 * speed)   # 너무 빨리 사라지지 않게 최소 0.6초
+        if b and 0 < b['start'] - a['end'] < .4 * speed:
+            a['end'] = b['start']                    # 짧은 틈은 메워 깜박이지 않게(최종본은 자막이 비는 프레임이 없다)
         a['end'] = min(a['end'], limit)
         a['start'], a['end'] = round(a['start'], 3), round(a['end'], 3)
     return [c for c in items if round(c['end'] * 1000) > round(c['start'] * 1000)]

@@ -1099,7 +1099,7 @@ def cuts(ident: str, body: Cuts):
 
 class Captions(BaseModel):
     revision: StrictInt
-    target: int = Field(default=14, ge=10, le=30)
+    target: int = Field(default=8, ge=6, le=30)
 
 
 @app.post('/api/projects/{ident}/captions')

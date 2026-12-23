@@ -806,6 +806,22 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
   document.addEventListener('keydown',e=>{if(!st)return;if(e.key==='Escape'||e.code==='Space'){e.preventDefault();e.stopImmediatePropagation();st.phase==='count'?cancel():stop();}},true);
 })();
 
+// 좌우반전: 셀카로 찍어 포장지 글씨가 거꾸로 보일 때. 고른 구간이 여러 개면 그 구간만, 아니면 전체에 켜고 끈다.
+(function(){
+  const row=document.querySelector('.edit-tools');if(!row)return;
+  const btn=document.createElement('button');btn.type='button';btn.id='ed-flip';btn.className='ghost link-toggle';
+  btn.title='포장지 글씨가 거꾸로 보일 때 화면을 좌우로 뒤집어요. 여러 구간을 골랐으면 그 구간만, 아니면 전체에 적용해요.';row.appendChild(btn);
+  const ids=()=>{const cs=project?.state.clips||[];return editMulti.size>1?[...editMulti].map(i=>cs[i]?.id).filter(Boolean):cs.map(c=>c.id);};
+  const items=()=>{const want=new Set(ids());return (project?.state.clips||[]).filter(c=>want.has(c.id));};
+  function refresh(){const it=items();btn.disabled=!it.length;const on=it.length>0&&it.every(c=>c.frame?.flip);btn.classList.toggle('on',on);btn.textContent=on?'⇋ 좌우반전 켜짐':'⇋ 좌우반전';}
+  btn.addEventListener('click',()=>{const it=items();if(!it.length)return;const want=new Set(it.map(c=>c.id)),on=!it.every(c=>c.frame?.flip);
+    mutate(s=>{for(const c of s.clips)if(want.has(c.id)){c.frame={...(c.frame||{mode:'fit',x:.5,y:.5,zoom:1})};if(on)c.frame.flip=true;else delete c.frame.flip;}})
+      .then(()=>{refresh();toast(on?`${it.length}개 구간을 좌우로 뒤집었어요.`:`${it.length}개 구간의 좌우반전을 껐어요.`);}).catch(error=>toast(error.message));});
+  (window.layoutHooks=window.layoutHooks||[]).push(refresh);
+  document.addEventListener('pointerup',()=>setTimeout(refresh,0));document.addEventListener('keyup',()=>setTimeout(refresh,0));
+  refresh();
+})();
+
 // 노이즈 제거: 선택한 기본 줄 구간·소리 레이어(여러 개면 모두)에 켜고 끈다. 렌더(미리보기 영상·최종 편집본)에 반영된다.
 (function(){
   const row=document.querySelector('.edit-tools');if(!row)return;const layerSel=window.layerSelSet||new Set();

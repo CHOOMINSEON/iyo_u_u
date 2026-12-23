@@ -95,6 +95,8 @@ def validate_state(state, assets):
         frame = clip.get('frame', {})
         if frame.get('mode', 'fit') not in ['fit', 'fill', 'blur']:
             raise ValueError('지원하지 않는 화면 설정입니다.')
+        if not isinstance(frame.get('flip', False), bool):
+            raise ValueError('좌우반전 값이 올바르지 않습니다.')
         for key, low, high, default in [('x', 0, 1, .5), ('y', 0, 1, .5), ('zoom', 1, 3, 1)]:
             value = frame.get(key, default)
             if not finite(value) or not low <= value <= high:
