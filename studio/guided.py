@@ -1468,9 +1468,12 @@ def _after_bite(kept):
             block, eaten = block + 1, False
         elif u['kind'] == 'speech':
             u['taste_of'] = block
-            if eaten and len(u['text'].split()) >= 3:   # 맛·식감을 말한 문장이 먼저, '편의점 발전 많이 했구나' 같은 말은 그다음
-                out[id(u)] = 3. if set(u['labels']) & {'taste', 'pro', 'con'} or TASTED.search(u['text']) else -1.
-            elif not eaten and not set(u['labels']) & {'taste', 'pro', 'con'}:
+            tasted = set(u['labels']) & {'taste', 'pro', 'con'}
+            if 'wrapup' in u['labels'] or 'conclusion' in u['labels']:
+                continue
+            if eaten and len(u['text'].split()) >= 3 and (tasted or TASTED.search(u['text'])):
+                out[id(u)] = 3.
+            elif not tasted:   # '누구더라?', '편의점 발전 많이 했구나'
                 out[id(u)] = -3.
     return out
 
@@ -1872,6 +1875,8 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
                 group = thought[id(x)] + [z for z in thought[id(y)] if z not in thought[id(x)]]
                 for z in group:
                     thought[id(z)] = group
+        if after_bite:   # 이어진 말은 가장 중요한 문장의 점수로 함께 판단한다('너무 짜거나 느끼해질 수가 있는데 / 피클이 그걸 잡아주는 것 같고요')
+            order.sort(key=lambda u: (max(score(z) for z in thought.get(id(u), [u])), -length(u)))
         for u in order:
             if budget(kept) <= target_max:
                 break
