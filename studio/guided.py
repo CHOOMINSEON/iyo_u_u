@@ -566,22 +566,56 @@ def _same_word(a, b):
     return bool(a and b) and (a == b or (min(len(a), len(b)) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= .7))
 
 
+def drop_said_twice(part):
+    """한 문장 안에서 바로 되풀이한 말('먼저 제니츠 먼저 제니츠 커스터드')은 뒤의 것만 남긴다. (남은 단어, 뺀 시간들)"""
+    part, skips, i = list(part), [], 0
+    while i < len(part):
+        for n in (4, 3, 2):
+            j = next((j for j in range(i + n, min(i + 6, len(part) - n + 1))
+                      if all(_same_word(part[i + k]['text'], part[j + k]['text']) for k in range(n))), None)
+            if j is not None:
+                skips.append((float(part[i]['start']), float(part[j]['start'])))
+                del part[i:j]
+                break
+        else:
+            i += 1
+    return part, skips
+
+
+def split_unmarked(part):
+    """인식기가 마침표를 빠뜨린 두 문장('…맛있는 것 같아요 저는 …')을 나눈다. 나눠야 다시 말한 앞 문장을 뺄 수 있다."""
+    out, bucket = [], []
+    for n, w in enumerate(part):
+        bucket.append(w)
+        if len(bucket) >= 2 and len(part) - n - 1 >= 2 and re.search(r'(요|니다)$', norm(w['text'])):
+            out.append(bucket)
+            bucket = []
+    return out + ([bucket] if bucket else [])
+
+
 def join_unfinished(parts, reach=JOIN_REACH):
     """쉬었다가 이어 말한 문장을 붙인다. 이어 말하며 되풀이한 단어('와 제가 / 제가 편의점')는 앞의 것을 뺀다.
 
     귀멸의칼날 5종을 실제로 돌려 보니 '속에', '일단', '와 제가'가 따로 떨어져, 뒷말은 빠지고 조각만 남거나 '우유랑 / 먹으면
     잘 어울릴 것 같아요'의 반쪽이 사라졌다. 이을 말이 없는 한두 단어 조각은 버린다.
     """
-    out = []
+    out, skips = [], []
     for part in parts:
         if out and _unfinished(out[-1]) and float(part[0]['start']) - float(out[-1][-1]['end']) <= reach:
             head = out[-1]
             while head and _same_word(head[-1]['text'], part[0]['text']):
+                skips.append((float(head[-1]['start']), float(part[0]['start'])))
                 head = head[:-1]
             out[-1] = head + part
         else:
             out.append(part)
-    return [p for p in out if not (len(p) <= 2 and _unfinished(p))]
+    done = []
+    for p in out:
+        p, twice = drop_said_twice(p)
+        skips += twice
+        if not (len(p) <= 2 and _unfinished(p)):
+            done.append(p)
+    return done, skips
 
 
 def split_sentences(words, duration, gap=.7, longest=12., join=False):
@@ -599,8 +633,10 @@ def split_sentences(words, duration, gap=.7, longest=12., join=False):
         if re.search(r'[.?!。…]$', word['text'].strip()):
             flush()
     flush()
-    result = []
-    for part in (join_unfinished(parts) if join else parts):
+    result, skips = [], []
+    if join:
+        parts, skips = join_unfinished([q for p in parts for q in split_unmarked(p)])
+    for part in parts:
         text = ''.join(w['text'] for w in part).strip()
         conf = sum(float(w.get('confidence', 0)) for w in part) / len(part)
         pauses = [(float(a['end']), float(b['start'])) for a, b in zip(part, part[1:]) if b['start'] - a['end'] > .3]
@@ -608,6 +644,8 @@ def split_sentences(words, duration, gap=.7, longest=12., join=False):
                        'text': text, 'confidence': round(conf, 3), 'pauses': pauses,
                        'word_times': [(float(w['start']), float(w['end'])) for w in part], **dict(zip(('quality', 'quality_notes'), take_quality(part))),
                        **classify(text)})
+        if skips:   # 뺀 말의 소리도 빠지게(목소리 구간으로 시작·쉼을 다시 잡을 때 되살아나지 않게)
+            result[-1]['skips'] = [(a, b) for a, b in skips if b > result[-1]['start'] - 2 and a < result[-1]['end']]
     return result
 
 
@@ -1057,6 +1095,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
     prev_end = 0.
     for i, s in enumerate(sentences):
         nxt = sentences[i + 1]['start'] if i + 1 < len(sentences) else duration
+        prev_end = max([prev_end] + [b - .05 for a, b in s.get('skips', []) if b <= s['start'] + .05])
         if restarts and not any(a < s['end'] and b > s['start'] for a, b in voice) \
                 and any(a < s['end'] and b > s['start'] for a, b in restarts):
             # 같은 말을 반복했다고 이미 뺀 문장(mark_redundant)의 목소리는 이 문장이 다시 쓸 수 있다('이마트24도 허니페어인데' 세 번)
@@ -1116,7 +1155,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             # 먹방 등: 문장 안에서 0.5초 넘게 멈춘 곳(씹는 중·생각 중)은 0.3초 숨만 남기고 줄인다.
             unit['pauses'] = [(a + PAUSE_KEEP[0], b - PAUSE_KEEP[1]) for a, b in s['pauses']
                               if b - a > PAUSE_LONG and b - PAUSE_KEEP[1] - (a + PAUSE_KEEP[0]) >= .15]
-        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts if x < unit['end'] - .05 and y > unit['start'] + .05]
+        inside = [(max(x, unit['start']), min(y, unit['end'])) for x, y in restarts + [(a - .03, b - .05) for a, b in s.get('skips', [])] if x < unit['end'] - .05 and y > unit['start'] + .05]
         if inside:
             # 다시 말한 앞 시도·두 번 말한 단어는 말끝 여유 없이 정확히 잘라 낸다(쉼 자르기와 합친다)
             cuts = sorted(list(unit.get('pauses', [])) + inside)
@@ -1175,7 +1214,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             if prod:
                 unit['product'] = prod
             units.append(unit)
-    bed = _bed_footage(units, frames, voice, asset, duration) if rules.get('bite_bed') else None
+    bed = _bed_footage(units, frames, asset, duration) if rules.get('bite_bed') else None
     if bed is not None:
         units = [u for u in units if u['kind'] != 'visual'] + bed
     elif rules.get('hold_crosssection'):
@@ -1224,7 +1263,7 @@ BED_TAG_GAP = 15.   # 태그 사이가 이보다 벌어지면 다른 구간
 BED_HOLD_REACH = 90.   # 겹친 단면은 첫 입 앞 이만큼 안에서 찾는다
 
 
-def _bed_footage(units, frames, voice, asset, duration):
+def _bed_footage(units, frames, asset, duration):
     """맛 평가 아래에 깔 화면: 제품마다 '먹기' 태그가 가장 많이 모인 구간 하나 + 그 직전의 겹친 단면. 태그가 모인 곳이 없으면 None.
 
     귀멸의칼날 5종을 장면 인식까지 돌려 보니 '말없는 8초 이상 = 먹는 중'이 틀렸다. 말없이 포장을 뜯고 전자레인지를 돌리는
@@ -1248,7 +1287,8 @@ def _bed_footage(units, frames, voice, asset, duration):
             k = g[0]['start']
         if k not in picked or len(g) >= len(picked[k]):
             picked[k] = g
-    spoken = [(u['speech_start'], u['speech_end']) for u in units if u['kind'] == 'speech' and not u['drop']] + [tuple(v) for v in voice]
+    # 소리는 안 쓰는 화면이라 씹는 소리(목소리로 잡힌 것)는 상관없다. 입으로 말하는 화면만 뺀다
+    spoken = [(u['speech_start'], u['speech_end']) for u in units if u['kind'] == 'speech' and u['speech_end'] - u['speech_start'] < 8]
     out = []
 
     def add(a, b, role, kind):
@@ -1322,12 +1362,32 @@ def _whole_bites(units, frames, voice, asset, duration):
 BED_HOLD = .6
 SPLINTER = .2   # 쉼을 자르고 남은 이보다 짧은 조각은 말이 아니라 숨·입소리다
 BED_SHOT = .9
-BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup', 'intro'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
+BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
 
 
 NAME_END = re.compile(r'(빵|버거|샌드(위치)?|카스[테타]라|케이?크|롤|쿠키|도넛|타르트|파이|크로와상|베이글|김밥|라면|컵밥|도시락|핫도그|떡|젤리|우유|아이스크림|초콜릿)\s*[.,!]?\s*$')
 
 CTA = re.compile(r'댓글.{0,8}(달아|남겨|알려|적어)|(구독|팔로우).{0,12}(부탁|해\s*주|눌러)')
+
+
+def _after_bite(kept):
+    """제품별로 먹기 시작한 뒤의 소감은 올리고, 먹기 전 잡담(포장 뜯기·감탄)은 내린다. {id(단위): 가산점}"""
+    out, asset, block, eaten = {}, None, 0, False
+    has = {u['asset_id'] for u in kept if u.get('bed') == 'bites'}
+    for u in sorted((u for u in kept if u['asset_id'] in has), key=lambda u: (u['asset_id'], u['start'])):
+        if u['asset_id'] != asset:
+            asset, block, eaten = u['asset_id'], block + 1, False
+        if u.get('bed') == 'bites':
+            eaten = True
+        elif u['kind'] == 'speech' and 'score' in u['labels']:
+            block, eaten = block + 1, False
+        elif u['kind'] == 'speech':
+            u['taste_of'] = block
+            if eaten and len(u['text'].split()) >= 3:
+                out[id(u)] = 3.
+            elif not eaten and not set(u['labels']) & {'taste', 'pro', 'con'}:
+                out[id(u)] = -3.
+    return out
 
 
 def _said(u):
@@ -1683,9 +1743,10 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
                     s += 1.5
                 elif len(u['text'].split()) <= 2:
                     s -= 1.5
-            return s
+            return s + after_bite.get(id(u), 0)
         return VISUAL_WEIGHT.get(u['role'], 1) if u['role'] in rules['keep'] else 1
 
+    after_bite = _after_bite(kept) if rules.get('bite_bed') else {}
     warnings = []
     hook_unit = None
     laid_units = []
@@ -1731,6 +1792,9 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
             if u not in kept:
                 continue
             group = thought.get(id(u), [u])
+            if after_bite and any(after_bite.get(id(z), 0) > 0 for z in group) and not any(
+                    x is not z and x not in group and after_bite.get(id(x), 0) > 0 and x.get('taste_of') == z.get('taste_of') for x in kept for z in group):
+                continue   # 제품마다 먹어 본 소감 하나는 남긴다
             if any(set(z['labels']) & MUST_KEEP or z.get('bite') or z.get('after_bite') or z.get('intro_anchor') for z in group):
                 continue
             for z in group:
