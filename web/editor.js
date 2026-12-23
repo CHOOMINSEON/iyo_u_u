@@ -600,7 +600,7 @@ const groups={
   clip:{ids:['clip-label','clip-start','clip-end'],save(){const i=selected,c=project.state.clips[i];if(!c)return;const label=$('clip-label').value,start=+$('clip-start').value,end=+$('clip-end').value,max=project.assets.find(a=>a.id===c.asset_id)?.metadata.duration??Infinity;
     if(!(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=max+.001))throw Error('구간 시작·종료 시간을 확인해 주세요(자동 저장 보류).');
     if(label===(c.label||'')&&start===c.start&&end===c.end)return;return mutate(s=>Object.assign(s.clips[i],{label,start,end}));}},
-  frame:{ids:['frame-mode','frame-x','frame-y','frame-zoom'],save(){const i=selected;if(!project.state.clips[i])return;const f=frameValues();if(JSON.stringify(f)===JSON.stringify(project.state.clips[i].frame))return;return mutate(s=>{s.clips[i].frame=f;});}},
+  frame:{ids:['frame-mode','frame-x','frame-y','frame-zoom','frame-flip'],save(){const i=selected;if(!project.state.clips[i])return;const f=frameValues();if(JSON.stringify(f)===JSON.stringify(project.state.clips[i].frame))return;return mutate(s=>{s.clips[i].frame=f;});}},
   name:{ids:['project-name'],save(){const name=$('project-name').value.trim();if(!name||name===project.name)return;return mutate(()=>{});}},
   corrections:{ids:['corrections'],save(){const v=$('corrections').value;if(v===(project.state.corrections||''))return;return mutate(s=>{s.corrections=v;captionFindings.clear();});}},
   notes:{ids:['vocabulary','reference-script'],save(){const vocabulary=$('vocabulary').value,reference=$('reference-script').value;if(vocabulary===(project.state.vocabulary||'')&&reference===(project.state.reference_script||''))return;return mutate(s=>{s.vocabulary=vocabulary;s.reference_script=reference;},false);}}

@@ -28,11 +28,11 @@ def test_settings_override_styles_and_keep_auto_edit_same():
     mid = guided.parse_guideline(OLD_TYPE_GUIDELINES['product_mukbang_2026_12_22'], 'product_mukbang')
     for key in ['target', 'playback', 'hook', 'order', 'group_products', 'fast', 'no_silence', 'face_talk', 'bites']:
         assert new[key] == old[key] == mid[key], key
-    # 붕어빵 3종 규칙은 자동 편집을 바꾸지 않았다. 귀멸의칼날 5종 규칙은 바꾼다(뜯는 장면 빼기 · 대사는 원래 장면 · 먹방 통째로).
+    # 붕어빵 3종 규칙은 자동 편집을 바꾸지 않았다. 귀멸의칼날 5종 최종본 규칙은 바꾼다(뜯는 장면 빼기 · 맛 평가 소리 아래 먹는 컷).
     assert mid['keep'] == old['keep'] and new['keep'] == old['keep'] - {'opening'}
-    assert mid['overlay_eating'] and not new['overlay_eating'] and new['talk_on_own_shot'] and new['whole_bite']
+    assert mid['overlay_eating'] and new['bite_bed'] and not new['overlay_eating'] and not new['talk_on_own_shot'] and not new['whole_bite']
     assert '천천히 찢는' in TYPE_GUIDELINES['product_mukbang']
-    for key in ['product_mukbang_2026_12_19', 'product_mukbang_2026_12_22']:
+    for key in ['product_mukbang_2026_12_19', 'product_mukbang_2026_12_22', 'product_mukbang_2026_12_23']:
         assert guided.is_default_text(OLD_TYPE_GUIDELINES[key])
 
 

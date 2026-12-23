@@ -678,7 +678,8 @@ def test_kimetsu_rules_keep_talk_on_own_shot_and_whole_bite():
               frame(3, 10, 11, {'crosssection': .9}, shot=1), frame(4, 11, 12, {'crosssection': .9}, shot=1),
               frame(5, 16, 17, {'eating': .9}, shot=3), frame(6, 30, 31, {'eating': .9}, shot=4),
               frame(7, 44, 45, {'eating': .9}, shot=5)]
-    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    # 이 방식은 최종본(2026-12-23)에서 '맛 평가 아래 먹는 컷'으로 바뀌었다. 예전 지침을 그대로 쓰면 예전대로 동작한다.
+    rules = guided.parse_guideline(OLD_TYPE_GUIDELINES['product_mukbang_2026_12_23'], 'product_mukbang')
     assert rules['talk_on_own_shot'] and rules['whole_bite'] and rules['hold_crosssection'] == 2.6
     assert rules['sentence_gap'] == .01 and rules['output_speed'] == 1.3 and 'opening' not in rules['keep']
     out = guided.plan([a], rules, {'v': frames}, {})
@@ -690,6 +691,55 @@ def test_kimetsu_rules_keep_talk_on_own_shot_and_whole_bite():
     hold = [u for u in out['units'] if u['role'] == 'crosssection']
     assert len(hold) == 1 and abs((hold[0]['end'] - hold[0]['start']) - 2.6) < .05
     assert covered(52) and covered(57)   # 맛 평가·점수는 말하는 원래 장면
+
+
+
+def test_final_cut_rules_lay_bites_under_taste_talk():
+    # 귀멸의칼날 5종 최종본(2026-12-23, 사용자가 캡컷에서 완성): 이름·점수는 얼굴, 맛 평가 소리 아래에 겹친 단면 → 먹는 컷들을
+    # 촬영 순서대로, 같은 장면 반복 없이, 말없이 먹는 장면은 따로 넣지 않는다.
+    words = [w(1, ' 먼저 젠이츠 커스터드 카스테라', 2, 5), w(2, ' 생각보다 안 뻑뻑하고요 크림이 진짜 맛있어요.', 50, 55),
+             w(3, ' 이건 9점 드릴게요.', 56, 58), w(4, ' 탄지로 초코 회오리빵', 70, 73),
+             w(5, ' 살짝 뻑뻑한 감은 있는데 초코 맛있어요.', 110, 114), w(6, ' 이건 7점 드릴게요.', 116, 118)]
+    voice = [(2, 4.8), (50, 54.8), (56, 57.8), (70, 72.8), (110, 113.8), (116, 117.8)]
+    a = _voice_asset(words, voice, duration=130)
+    frames = [frame(1, 8, 9, {'crosssection': .9}, shot=1), frame(2, 9, 10, {'crosssection': .9}, shot=1),
+              frame(3, 16, 17, {'eating': .9}, shot=3), frame(4, 30, 31, {'eating': .9}, shot=4), frame(5, 44, 45, {'eating': .9}, shot=5),
+              frame(6, 80, 81, {'eating': .9}, shot=6), frame(7, 104, 105, {'eating': .9}, shot=7)]
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    assert rules['bite_bed'] and not rules['whole_bite'] and not rules['talk_on_own_shot'] and rules['output_speed'] == 1.3
+    out = guided.plan([a], rules, {'v': frames}, {})
+    clips = out['clips']
+    laid = [c for c in clips if c.get('visual_asset_id')]
+    first, second = [c for c in laid if c['start'] < 56], [c for c in laid if c['start'] > 100]
+    assert len(first) >= 3 and len(second) >= 2
+    assert 8 <= first[0]['visual_start'] < 11                                      # 첫 화면은 겹친 단면
+    assert all(15 <= c['visual_start'] < 50 for c in first[1:])                    # 그다음은 이 제품을 먹는 장면
+    assert all(79 <= c['visual_start'] < 110 for c in second)                      # 다른 제품 화면이 섞이지 않는다
+    for group in (first[1:], second):
+        assert all(x['visual_end'] <= y['visual_start'] + 1e-6 for x, y in zip(group, group[1:]))   # 촬영 순서 · 반복 없음
+    assert all(c['visual_end'] - c['visual_start'] > c['end'] - c['start'] - .02 for c in laid)     # 멈춘 화면 없음
+    own = lambda t: any(c['start'] <= t <= c['end'] and not c.get('visual_asset_id') for c in clips)
+    assert own(3) and own(57) and own(71) and own(117)                             # 이름·점수는 말하는 원래 장면
+    assert not own(30) and not own(9)                                              # 말없이 먹는 장면·단면을 따로 넣지 않는다
+    assert all(abs(x * 100 - round(x * 100)) < 1e-6 for c in clips for x in (c['start'], c['end']))   # 0.01초 단위(프레임 올림 없음)
+
+
+def test_bite_without_taste_talk_is_not_lost():
+    words = [w(1, ' 먼저 젠이츠 커스터드 카스테라', 2, 5), w(2, ' 이건 9점 드릴게요.', 56, 58)]
+    a = _voice_asset(words, [(2, 4.8), (56, 57.8)], duration=70)
+    rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
+    out = guided.plan([a], rules, {'v': [frame(1, 20, 21, {'eating': .9}, shot=3), frame(2, 40, 41, {'eating': .9}, shot=4)]}, {})
+    eat = [c for c in out['clips'] if 15 < c['start'] < 50]
+    assert len(eat) == 1 and eat[0]['end'] - eat[0]['start'] <= 2.05   # 깔 말이 없으면 한입만 남긴다
+
+
+def test_mirror_only_when_asked():
+    base = guided.default_for('product_mukbang')
+    asset_ = {'metadata': {'width': 1080, 'height': 1920}}
+    assert 'flip' not in guided._frame_for(asset_, guided.parse_guideline(base, 'product_mukbang'))
+    for text in (base.rstrip() + ' 예', base + '\n좌우반전해줘'):
+        assert guided._frame_for(asset_, guided.parse_guideline(text, 'product_mukbang'))['flip'] is True
+
 
 def test_product_intro_and_ingredients_survive_length_trim():
     # 제품마다: 들고 소개 → 구성 설명 → (먹고) 평가 → 점수. 길이가 넘쳐도 소개·구성 설명은 남긴다('먹방만 넣으면 안 된다').

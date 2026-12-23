@@ -451,6 +451,17 @@ def parse_guideline(text, style='oneshot'):
         rules['output_speed'] = rules['playback'] = float(m[2])   # 컷마다 배속하면 짧은 컷이 기계음 → 완성본에 한 번
         rules['applied'] = [a.replace('(배속은 캡컷에서)', '') for a in rules['applied']]
         rules['applied'].append(f'완성본 전체에 {m[2]}배속 한 번(최종 속도에 넣음)')
+    if food and re.search(r'평가.{0,20}(아래|밑|위).{0,30}(먹는|한입)\s*(컷|화면).{0,12}(깔|얹)(?!지)', text):
+        # 귀멸의칼날 5종 최종본(2026-12-23, 사용자가 캡컷에서 직접 완성): 말없이 먹는 장면을 따로 두지 않고, 맛 평가 소리 아래에
+        # 겹친 단면 → 먹는 컷들을 촬영 순서대로 깔았다. 점수·총평·이름은 말하는 원래 장면. 282초 → 56초.
+        dropped = ('대사는 말하는 원래 장면 그대로(먹는·단면·디테일 화면을 얹지 않음)', '맛 평가 소리 위에 직전의 먹는·단면 화면 얹기')
+        rules['applied'] = [a for a in rules['applied'] if a not in dropped and not a.startswith(('말없이 먹는 구간은', '두 쪽 겹친 단면은'))]
+        rules.update(bite_bed=True, talk_on_own_shot=False, whole_bite=False, overlay_eating=False,
+                     hold_crosssection=round(BED_HOLD * rules['playback'], 2))
+        rules['applied'].append(f'맛 평가 소리 아래에 겹친 단면 {BED_HOLD:g}초 → 먹는 컷을 촬영 순서대로(완성본 약 {BED_SHOT:g}초마다) 깔기 · 이름·점수·총평은 얼굴')
+    if re.search(r'좌우\s*반전[^:\n]*:\s*(예|네|응|해|ㅇㅇ)|좌우\s*반전\s*(해\s*줘|적용)', text):
+        rules['flip'] = True   # 셀카로 찍어 포장지 글씨가 거꾸로 보이는 원본(1116·귀멸의칼날 5종 완성본 모두 좌우반전)
+        rules['applied'].append('화면 좌우반전(거꾸로 찍힌 포장지 글씨 바로잡기)')
     return rules
 
 
@@ -1133,9 +1144,16 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             units.append(unit)
     if rules.get('hold_crosssection'):
         units = _hold_crosssections(units, frames, rules['hold_crosssection'])
-    if rules.get('whole_bite'):
+    if rules.get('whole_bite') or rules.get('bite_bed'):
         units = _whole_bites(units, frames, voice, asset, duration)
-    if rules.get('bites') and not rules.get('talk_on_own_shot'):
+    if rules.get('bite_bed'):   # 단독으로 넣지 않고 맛 평가 소리 아래에 깔 화면 재료로만 쓴다(_bite_bed)
+        for u in units:
+            if u.pop('whole_bite', None):
+                u.pop('bite', None)
+                u['bed'] = 'bites'
+            elif u.get('hold'):
+                u['bed'] = 'hold'
+    elif rules.get('bites') and not rules.get('talk_on_own_shot'):
         units = _add_bites(units, sentences, frames, voice, asset, duration)
     return sorted(units, key=lambda u: (u['start'], u['end']))
 
@@ -1209,6 +1227,101 @@ def _whole_bites(units, frames, voice, asset, duration):
                      'review': [] if tagged else ['먹방 시작·끝은 시각 모델 판단 · 원본 확인 권장'],
                      'bite': True, 'whole_bite': True})
     return keep
+
+
+# 귀멸의칼날 5종 최종본 실측(완성본 시간): 맛 평가 아래 화면 35컷, 컷당 중앙값 0.67초·평균 0.86초, 첫 컷은 겹친 단면 0.4~0.7초
+BED_HOLD = .6
+BED_SHOT = .9
+BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup', 'intro'}   # 이 말은 카메라를 보고 하는 원래 장면 그대로
+
+
+def _bite_bed(kept, assets, frames_by_asset, rules):
+    """맛 평가 소리 아래에 같은 제품의 겹친 단면 → 먹는 컷들을 촬영 순서대로 깐다. (남은 단위, 깐 컷 수, 재료 단위)
+
+    먹는 구간(첫 입~마지막 입)을 컷 수만큼 고르게 나누고, 칸마다 가장 먹는 장면 같은 순간을 하나씩 쓴다. 그래서 같은 장면이
+    두 번 나오지 않고 빵이 점점 줄어드는 순서가 지켜진다. 컷은 단어가 시작하는 곳에서 바꾼다(자막도 같은 자리에서 바뀐다).
+    """
+    pool = [u for u in kept if u.get('bed')]
+    if not pool:
+        return kept, 0, []
+    words = {a['id']: [float(w['start']) for w in a['analysis'].get('words', [])] for a in assets}
+    shot = BED_SHOT * rules.get('playback', 1.)
+    count, lonely = 0, []
+    for asset_id in {u['asset_id'] for u in pool}:
+        blocks, scored = [[]], False
+        for u in sorted((u for u in kept if u['asset_id'] == asset_id), key=lambda u: u['start']):
+            is_score = u['kind'] == 'speech' and 'score' in u['labels']
+            if scored and not is_score:   # 점수를 말하면 다음 제품이다
+                blocks.append([])
+            scored = is_score
+            blocks[-1].append(u)
+        frames = frames_by_asset.get(asset_id, [])
+        for block in blocks:
+            footage = [u for u in block if u.get('bed')]
+            if not footage:
+                continue
+            first = footage[0]['start']
+            talk = [u for u in block if u['kind'] == 'speech' and u['start'] >= first - .01
+                    and not set(u['labels']) & BED_FACE and not u.get('overlay') and not u.get('montage')]
+            if not talk:
+                lonely += footage
+                continue
+            hold = next((u for u in footage if u['bed'] == 'hold'), None)
+            slots = []   # (단위, 소리 시작, 소리 끝, 단면인지)
+            for u in talk:
+                a, n = u['start'], max(1, round((u['end'] - u['start']) / shot))
+                edges = [a]
+                if hold and not slots and u['end'] - a > hold['end'] - hold['start'] + .3:
+                    edges.append(a + hold['end'] - hold['start'])
+                step = (u['end'] - edges[-1]) / n
+                for k in range(1, n):
+                    want = edges[-1] + step
+                    near = min((t for t in words[asset_id] if edges[-1] + .35 < t < u['end'] - .35), key=lambda t: abs(t - want), default=want)
+                    want = near if abs(near - want) < .4 else want
+                    if want < u['end'] - .3:
+                        edges.append(want)
+                edges.append(u['end'])
+                for x, y in zip(edges, edges[1:]):
+                    slots.append((u, x, y, bool(hold) and not slots and y - x <= hold['end'] - hold['start'] + .05))
+            sessions = [(u['start'], u['end']) for u in footage if u['bed'] == 'bites']
+            total, m = sum(b - a for a, b in sessions), sum(not s[3] for s in slots)
+            spots, k, used = {}, 0, -1.
+            for i, (u, x, y, is_hold) in enumerate(slots):
+                need = y - x
+                if is_hold:
+                    spots[i] = (hold['start'], 'crosssection')
+                    continue
+                at, k = total * k / m, k + 1
+                for a, b in sessions:
+                    if at < b - a:
+                        lo, hi = max(a + at, used), min(b, a + at + total / m) - need
+                        best = _best_moment(frames, lo, hi, ('eating',)) if hi > lo else None
+                        v = min(max(lo, (best - .3) if best is not None else lo), b - need)
+                        if v >= max(a, used) - 1e-6:   # 남은 먹는 장면이 모자라면 되풀이하지 않고 얼굴로 둔다
+                            spots[i], used = (v, 'eating'), v + need
+                        break
+                    at -= b - a
+            for u in talk:
+                laid = []
+                for i, (owner, x, y, _) in enumerate(slots):
+                    if owner is not u:
+                        continue
+                    if i not in spots:
+                        break
+                    laid.append((x, y, spots[i][0], spots[i][1], asset_id))
+                if laid:
+                    u['montage'], u['bed_laid'] = laid, True
+                    count += len(laid)
+    for u in lonely:   # 깔 맛 평가가 없는 제품: 단면은 그대로, 먹는 구간은 가장 잘 보이는 한입만
+        if u['bed'] == 'bites':
+            t = _best_moment(frames_by_asset.get(u['asset_id'], []), u['start'], u['end'], ('eating',))
+            a = max(u['start'], min((t if t is not None else u['start'] + .5) - .5, u['end'] - 2.))
+            u.update(start=a, end=min(u['end'], a + 2.), bite=True)
+        u.pop('bed')
+    used_pool = [u for u in pool if u.get('bed')]
+    for u in used_pool:
+        u['overlaid'] = True
+    return [u for u in kept if not u.get('bed')], count, used_pool
 
 
 BITE_GAP = 12.     # 맛 평가 앞에서 이만큼 말이 없고 그 사이 '먹기' 장면이 보이면 시식으로 본다
@@ -1405,10 +1518,10 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         return u['end'] - u['start'] - cut
 
     def total(items):
-        return sum(length(u) for u in items)
+        return sum(length(u) for u in items if not u.get('bed'))   # 맛 평가 아래에 깔 화면은 길이를 차지하지 않는다
 
     def budget(items):   # 목표 길이와 견주는 길이: 통째로 넣은 먹방은 뺀다(사용자가 먹방을 다 넣으라고 했다)
-        return sum(length(u) for u in items if not u.get('whole_bite'))
+        return sum(length(u) for u in items if not u.get('whole_bite') and not u.get('bed'))
 
     def score(u):
         if u['kind'] == 'speech':
@@ -1451,7 +1564,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         # 제품마다 처음 들고 설명한 말도 남긴다(소개 → 시식 → 평가 → 점수 구성. '먹방만 넣으면 안 된다').
         _anchor_product_intros(kept)
         order = sorted((u for u in kept if not (set(u['labels']) & MUST_KEEP) and not u.get('bite') and not u.get('after_bite')
-                        and not u.get('intro_anchor')), key=lambda u: (score(u), -length(u)))
+                        and not u.get('intro_anchor') and not u.get('bed')), key=lambda u: (score(u), -length(u)))
         # 말이 이어지는 문장 묶음(끝나지 않은 문장 + 바로 뒤 이어지는 문장)은 같이 빼거나 같이 남긴다.
         # 1122 예시: '먹으면 순식간에 사라지고 / 편의점 네 군데가'까지만 남고 '돌아서 구매해야 된다는 게 별로였던 것 같고'가
         # 빠져 말이 중간에 끊겼다(사용자: '중간중간 끊겨있다니깐').
@@ -1487,7 +1600,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
     bites = [u for u in kept if u.get('whole_bite')]
     if bites:
         notes.append(f'말없이 먹는 구간 {len(bites)}곳(원본 {sum(length(u) for u in bites):.0f}초)을 첫 입부터 마지막 입까지 통째로 넣었어요. 목표 길이 계산에서는 뺐어요.')
-    holds = [u for u in kept if u.get('hold')]
+    holds = [u for u in kept if u.get('hold') and not u.get('bed')]
     if holds:
         notes.append(f'두 쪽 겹친 단면 {len(holds)}곳을 원래 장면 그대로 {rules["hold_crosssection"]:g}초씩 넣었어요.')
     # 순서: 기본은 촬영 순서(원본 업로드 순 → 시간 순). 필요한 경우에만 후킹·제품 묶기.
@@ -1548,6 +1661,13 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
     if again:
         notes.append(f'같은 장면이 두 번 나오지 않게 겹치는 얹은 화면 {again}개를 뺐어요(그 자리는 원래 화면).')
     kept = _cut_pauses(kept)   # 문장 안 긴 쉼 줄이기(해석 영상은 모든 쉼, 그 외는 0.5초 넘는 쉼)
+    if rules.get('bite_bed'):
+        kept, laid, used = _bite_bed(kept, assets, frames_by_asset, rules)
+        laid_units += used
+        if laid:
+            notes.append(f'맛 평가 소리 아래에 겹친 단면·먹는 컷 {laid}개를 촬영 순서대로 깔았어요(이름·점수·총평은 얼굴). 말없이 먹는 장면은 따로 넣지 않았어요.')
+    if rules['style'] == 'product_mukbang' and not rules.get('flip'):
+        notes.append("포장지 글씨가 거꾸로 보이는 셀카 원본이면 화면 탭에서 '좌우반전'을 켜고 '전체에 적용'을 누르세요.")
     clips = _merge_clips(kept, assets, rules, fps)
     overlays = []
     for o in rules.get('overlays', []):
@@ -2307,7 +2427,7 @@ def _merge_clips(kept, assets, rules, fps):
             for a0, a1, v0, role, *vid in u['montage']:
                 clips.append({'asset_id': u['asset_id'], 'start': a0, 'end': a1, 'frame': frame,
                               'visual_asset_id': vid[0] if vid else u['asset_id'], 'visual_start': v0, 'visual_end': v0 + (a1 - a0),
-                              'guided': {'units': [{**_brief(u), 'reason': '첫 장면 · 화면은 ' + ROLE_LABEL.get(role, role) + ' 컷'}]}})
+                              'guided': {'units': [{**_brief(u), 'reason': (_reason(u) + ' · 아래 화면은 ' if u.get('bed_laid') else '첫 장면 · 화면은 ') + ROLE_LABEL.get(role, role) + ' 컷'}]}})
             last = u['montage'][-1][1]
             cur = {'asset_id': u['asset_id'], 'start': last, 'end': u['end'], 'frame': frame,
                    'guided': {'units': [_brief(u)]}} if u['end'] - last >= 1 / fps else None
@@ -2339,6 +2459,9 @@ def _merge_clips(kept, assets, rules, fps):
     if cur:
         clips.append(cur)
     out = []
+    # 문장 사이를 0.01초로 맞추는 편집은 컷도 0.01초 단위로 둔다. 프레임(1/30초)에 맞춰 늘리면 컷마다 최대 0.06초씩 쉼이 되살아난다.
+    # 화면은 렌더가 타임라인 누적 시각에 맞춰 프레임을 나누므로 소리와 어긋나지 않는다(worker.piece_frames).
+    fps = 100 if 'sentence_gap' in rules else fps
     for i, c in enumerate(clips, 1):
         first = c['guided']['units'][0]
         prev = out[-1] if out else None
@@ -2378,7 +2501,7 @@ def _frame_for(asset, rules):
     if mode == 'auto':
         # 세로 원본은 확대하지 않고 그대로, 가로 원본은 제품을 자르지 않도록 흐린 배경
         mode = 'fit' if h >= w else 'blur'
-    return {'mode': mode, 'x': .5, 'y': .5, 'zoom': 1}
+    return {'mode': mode, 'x': .5, 'y': .5, 'zoom': 1, **({'flip': True} if rules.get('flip') else {})}
 
 
 # ------------------------------------------------------- 영상 유형 추정/프로필

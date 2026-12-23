@@ -45,7 +45,7 @@ def probe(path, allow_audio=False):
         rotation = side.get('rotation', rotation)
         dolby |= 'DOVI' in side.get('side_data_type', '').upper()
     video = video or {}
-    return {'duration': duration, 'width': video.get('width'), 'height': video.get('height'), 'has_video': bool(video),
+    return {'duration': duration, 'video_duration': float(video.get('duration') or 0) or None, 'width': video.get('width'), 'height': video.get('height'), 'has_video': bool(video),
             'rotation': rotation, 'fps': video.get('avg_frame_rate'), 'codec': video.get('codec_name', audio.get('codec_name')), 'format': info.get('format',{}).get('format_name',''),
             'transfer': video.get('color_transfer', 'unknown'), 'colorspace': video.get('color_space', 'unknown'),
             'primaries': video.get('color_primaries', 'unknown'), 'dolby_vision': dolby,
@@ -133,7 +133,8 @@ def color_filter(metadata):
 def frame_filter(metadata, frame, width, height, fps):
     # FFmpeg autorotation happens before these filters. Position is intentionally manual.
     mode = frame.get('mode', 'fit')
-    common = f'{color_filter(metadata)},fps={fps},setsar=1'
+    # start_time=0: 첫 화면이 0초보다 늦게 오는 원본(폰 30.1fps)도 첫 프레임부터 채운다
+    common = f'{color_filter(metadata)},fps={fps}:start_time=0,setsar=1' + (',hflip' if frame.get('flip') else '')
     if mode == 'fill':
         zoom = frame.get('zoom', 1)
         return f"{common},scale=w={int(width * zoom) // 2 * 2}:h={int(height * zoom) // 2 * 2}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-ow)*{frame.get('x', .5)}:(ih-oh)*{frame.get('y', .5)}"
@@ -145,8 +146,9 @@ def frame_filter(metadata, frame, width, height, fps):
 
 
 def render_piece(source, clip, metadata, output, work, fps, quality, preview, cancelled, progress,
-                 visual_source=None, visual_metadata=None, audio_raw=None):
-    """audio_raw를 주면 같은 소리를 압축하지 않은 PCM(32비트 실수 48k 스테레오, 4000% 키워도 중간에 잘리지 않음)으로도 함께 써서, 최종 MP4에서 딱 한 번만 압축되게 한다."""
+                 visual_source=None, visual_metadata=None, audio_raw=None, frames=None):
+    """audio_raw를 주면 같은 소리를 압축하지 않은 PCM(32비트 실수 48k 스테레오, 4000% 키워도 중간에 잘리지 않음)으로도 함께 써서, 최종 MP4에서 딱 한 번만 압축되게 한다.
+    frames를 주면 화면을 정확히 그 프레임 수로 만든다(worker.piece_frames: 컷마다 올림한 프레임이 쌓여 화면이 늦어지지 않게)."""
     width, height = (360, 640) if preview else (1080, 1920)
     speed = float(clip.get('speed', 1) or 1)
     length = (clip['end'] - clip['start']) / speed   # 편집본 위 길이(슬로우면 길어짐)
@@ -162,9 +164,11 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
     audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed, mono)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
                     + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')
                     + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')))   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
-    args += ['-t', str(length), '-map', video_map, '-map', audio_map,
+    # 원하는 프레임 수의 반 프레임 앞에서 끊으면 정확히 frames장이 나온다. 원본이 먼저 끝나면 마지막 화면으로 채운다.
+    exact = f',tpad=stop_mode=clone:stop_duration=1,setpts=N/({fps}*TB)' if frames else ''
+    args += ['-t', f'{(frames - .5) / fps:.6f}' if frames else str(length), '-map', video_map, '-map', audio_map,
              '-vf', ('setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration='+str(length)+',' if visual_source else '')
-                    + (f'setpts=(PTS-STARTPTS)/{speed:.6f},' if speed != 1 else '') + frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps),
+                    + (f'setpts=(PTS-STARTPTS)/{speed:.6f},' if speed != 1 else '') + frame_filter(visual_metadata or metadata, clip.get('frame', {}), width, height, fps) + exact,
              '-af', audio_filter,
              '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'fast', '-crf', '25' if preview else ('18' if quality == 'high' else '21'),
              '-maxrate', '30M' if quality == 'high' else '20M', '-bufsize', '60M' if quality == 'high' else '40M',

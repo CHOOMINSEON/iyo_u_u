@@ -232,6 +232,22 @@ def analyze(ident, payload):
 AUDIO_RATE = 48000
 
 
+def piece_frames(lengths, fps):
+    """컷마다 화면 프레임 수. 컷 길이(0.01초 단위)를 하나씩 올림하지 않고 '타임라인 누적 시각'을 프레임으로 바꿔 나눈다.
+
+    조각마다 올림하면 평균 반 프레임씩 쌓여 화면만 늦어진다. 귀멸의칼날 5종 v4.8(64컷) 실측: 소리는 샘플 단위로 맞는데
+    화면은 첫 제품 0.14초, 마지막 컷 0.52초 늦었고(1.3배속 뒤), 사용자가 캡컷에서 손으로 다시 맞췄다.
+    누적 시각 기준이면 어느 컷에서도 반 프레임(약 0.017초)을 넘지 않는다. 한 프레임도 안 되는 컷은 0.
+    """
+    out, t, last = [], 0., 0
+    for length in lengths:
+        t += length
+        edge = math.floor(t * fps + .5 + 1e-6)
+        out.append(edge - last)
+        last = edge
+    return out
+
+
 def join_piece_audio(pieces, lengths, work, cancelled):
     """조각 소리를 타임라인 길이에 맞춰 샘플 단위로 이어 붙인다(원시 PCM).
 
@@ -282,11 +298,13 @@ def render(ident, payload):
     for gi, (label, clips) in enumerate(groups, 1):
         pieces = []
         group_start = elapsed
-        for clip in clips:
+        fps = state.get('fps', 30)
+        frame_counts = piece_frames([timeline.clip_length(c) for c in clips], fps)
+        for clip, frames in zip(clips, frame_counts):
             check_cancel(ident)
             asset = db.get_asset(clip['asset_id'])
             visual = db.get_asset(clip['visual_asset_id']) if clip.get('visual_asset_id') else None
-            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, 'audio-v2'], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, frames, 'sync-v3'], sort_keys=True).encode()).hexdigest()
             piece = work / f'{key}.mp4'
             clip_length = timeline.clip_length(clip)
             if not piece.exists():
@@ -300,7 +318,7 @@ def render(ident, payload):
                              lambda p: update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .88 * (elapsed + p * clip_length) / total,
                                                f'{gi}/{len(groups)} 영상 · 원본 렌더 중'),
                              asset_path(visual['id']) if visual else None, visual['metadata'] if visual else None,
-                             audio_raw=partial_audio)
+                             audio_raw=partial_audio, frames=max(1, frames))
                 partial_audio.replace(piece.with_suffix('.pcm'))   # 압축 안 한 조각 소리(join_piece_audio가 바로 씀)
                 partial.replace(piece)
             pieces.append(piece)
@@ -313,17 +331,23 @@ def render(ident, payload):
         prefix = base if len(groups) == 1 else f'{gi:03}_{base}'
         output = target / f'{prefix}.mp4'
         concat = work / 'concat.txt'
-        paths = [p.as_posix().replace("'", "'\\''") for p in pieces]
-        concat.write_text(''.join("file '" + path + "'\n" for path in paths), encoding='utf-8')
+        # duration을 적어 두면 조각 파일의 길이(소리 여백이 붙어 화면보다 길다)가 아니라 이 값만큼만 다음 조각이 밀린다
+        shown = [(p.as_posix().replace("'", "'\\''"), n) for p, n in zip(pieces, frame_counts) if n]
+        if not shown:
+            raise ValueError('화면이 한 프레임도 안 되는 편집이에요. 구간을 더 길게 잡아 주세요.')
+        concat.write_text(''.join(f"file '{path}'\nduration {n / fps:.6f}\n" for path, n in shown), encoding='utf-8')
         audio = join_piece_audio(pieces, [timeline.clip_length(c) for c in clips], work, lambda: is_cancelled(ident))
         run_ffmpeg(['-protocol_whitelist', 'file,pipe', '-f', 'concat', '-safe', '0', '-i', concat,
                     '-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
-                    '-c:v', 'copy', '-c:a', 'pcm_f32le', '-shortest', '-f', 'mov', output],   # 소리는 마지막에 한 번만 압축
+                    '-c:v', 'copy', '-c:a', 'pcm_f32le', '-f', 'mov', output],   # 소리는 마지막에 한 번만 압축
                    work, lambda: is_cancelled(ident))
         audio.unlink(missing_ok=True)
         rendered_info = probe(output)
         if abs(rendered_info['duration'] - (elapsed - group_start)) > .08:
             raise ValueError('렌더 길이가 편집 타임라인과 일치하지 않습니다. 구간 경계를 확인해 주세요.')
+        drift = (rendered_info.get('video_duration') or 0) - sum(frame_counts) / fps
+        if rendered_info.get('video_duration') and abs(drift) > 1.5 / fps:
+            raise ValueError(f'화면이 소리와 {drift:+.2f}초 어긋났어요. 다시 렌더해 주세요.')   # 입모양이 밀린 영상을 내보내지 않는다
         layered = timeline.layers_in(state, group_start, elapsed)
         if layered:
             update(ident, payload.get('progress_offset', 0) + payload.get('progress_scale', 1) * .89, f'레이어 {len(layered)}개 합치는 중')
@@ -409,7 +433,8 @@ def speech_captions(ident, payload):
     update(ident, .95, '3/3 · 자막 나누는 중')
     items = [{**c, 'id': db.uid(), 'source_text': c['text'], 'edited': True, 'reviewed': False, 'review_token': '',
               'review_reasons': ['인식 신뢰도가 낮은 단어가 있습니다.'] if c['review'] else [], 'review': True}
-             for c in sc.captions_from_words(words, length, payload.get('target', 14))]
+             for c in sc.captions_from_words(words, length, payload.get('target', 8), speed=timeline.output_speed(state),
+                                                     cuts=[sum(map(timeline.clip_length, state['clips'][:i])) for i in range(len(state['clips']))])]
     with db.connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT state,revision FROM projects WHERE id=?', (payload['project_id'],)).fetchone()
