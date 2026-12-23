@@ -732,10 +732,13 @@ def test_product_names_survive_length_trim():
     feels = ['{}가 진짜 부드럽고 맛있어요.', '저는 {} 향이 너무 좋더라고요.', '{}랑 빵이 제일 잘 어울려서 맛있네요.', '제가 먹어본 {} 중에 달콤하고 좋아요.']
     for i, name in enumerate(names):
         t = i * 100.
-        said = [(name, t + 8, t + 10)] + [(x.format(foods[i]), t + 50 + k * 5, t + 54 + k * 5) for k, x in enumerate(feels)] + [('이건 9점 드릴게요.', t + 72, t + 74)]
+        said = [(name, t + 8, t + 10), ('빵,', t + 14, t + 14.5)] + [(x.format(foods[i]), t + 50 + k * 5, t + 54 + k * 5) for k, x in enumerate(feels)] + [('이건 9점 드릴게요.', t + 72, t + 74)]
         for text, x, y in said:
             words.append(w(len(words), ' ' + text, x, y))
             voice.append((x, y - .1))
+        if i == 4:
+            words.append(w(len(words), ' 댓글로 달아주세요 구독, 팔로우 부탁드립니다!', t + 80, t + 84))
+            voice.append((t + 80, t + 83.9))
         frames += [frame(i * 3, t + 20, t + 21, {'eating': .9}, shot=i * 3), frame(i * 3 + 1, t + 40, t + 41, {'eating': .9}, shot=i * 3 + 1)]
     rules = guided.parse_guideline(guided.default_for('product_mukbang'), 'product_mukbang')
     out = guided.plan([_voice_asset(words, voice, duration=520)], rules, {'v': frames}, {})
@@ -743,6 +746,7 @@ def test_product_names_survive_length_trim():
     for i, name in enumerate(names):
         own = [c for c in out['clips'] if c['start'] <= i * 100 + 9 <= c['end']]
         assert own and not own[0].get('visual_asset_id'), name                 # 이름은 얼굴 화면 그대로 남는다
+    assert any(c['start'] <= 482 <= c['end'] for c in out['clips'])            # 끝의 댓글·구독 한마디도 남는다
 
 
 def test_bite_without_taste_talk_is_not_lost():

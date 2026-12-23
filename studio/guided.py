@@ -1237,23 +1237,28 @@ BED_FACE = {'score', 'conclusion', 'repurchase', 'wrapup', 'intro'}   # 이 말�
 
 NAME_END = re.compile(r'(빵|버거|샌드(위치)?|카스[테타]라|케이?크|롤|쿠키|도넛|타르트|파이|크로와상|베이글|김밥|라면|컵밥|도시락|핫도그|떡|젤리|우유|아이스크림|초콜릿)\s*[.,!]?\s*$')
 
+CTA = re.compile(r'댓글.{0,8}(달아|남겨|알려|적어)|(구독|팔로우).{0,12}(부탁|해\s*주|눌러)')
+
 
 def _anchor_names(kept):
     """제품마다 이름을 말한 장면 하나는 길이를 줄여도 남기고, 봉지를 든 얼굴 화면 그대로 둔다.
 
     '탄지로 초코 회오리빵'처럼 이름만 말한 짧은 말은 평가도 설명도 아니라 '일반 발화'로 분류된다. 귀멸의칼날 5종 받아쓰기로
-    돌려 보니 이름이 가장 먼저 잘려 나갔다. 먹기 전에 여러 번 말했으면 마지막 것(고쳐 말한 것)을 쓴다.
+    돌려 보니 이름이 가장 먼저 잘려 나갔다. 먹기 전에 여러 번 말했으면 마지막 것(고쳐 말한 것)을 쓴다. '빵,' 같은 한 단어는 이름이 아니다.
+    끝의 '댓글로 달아주세요 · 구독, 팔로우 부탁드립니다'도 같이 남긴다.
     """
     for asset_id in {u['asset_id'] for u in kept}:
         found, eaten = None, False
         for u in sorted((u for u in kept if u['asset_id'] == asset_id), key=lambda u: u['start']):
             if u.get('bed'):
                 eaten = True
+            elif u['kind'] == 'speech' and CTA.search(u['text']):
+                u['intro_anchor'] = u['named'] = True
             elif u['kind'] == 'speech' and 'score' in u['labels']:   # 점수를 말하면 다음 제품
                 if found:
                     found['intro_anchor'] = found['named'] = True
                 found, eaten = None, False
-            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 3 and NAME_END.search(u['text'])
+            elif (u['kind'] == 'speech' and not eaten and u['end'] - u['start'] <= 3 and NAME_END.search(u['text']) and len(u['text'].split()) >= 2
                   and not set(u['labels']) & {'taste', 'pro', 'con', 'question', 'conclusion', 'repurchase'}):
                 found = u
 
