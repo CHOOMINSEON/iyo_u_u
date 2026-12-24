@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "brand": {
+    "id": "iyoring_food_review",
+    "name": "이요링 신상 리뷰",
+    "genre": "편의점·신상 먹방 리뷰 숏폼",
+    "language": "ko",
+    "updated": "2026-12-14",
+    "sources": {
+      "capcut_finals": [
+        {"project": "1116", "title": "GS25 찹쌀떡 5종", "seconds": 69.3, "speed": 1.4, "cuts": 82, "captions": 124},
+        {"project": "1123", "title": "가나 프리미엄 4종", "seconds": 62.6, "speed": 1.3, "cuts": 64, "captions": 99},
+        {"project": "1210 (1)", "title": "퐁신당 크리스마스 어드벤트 캘린더 12칸", "seconds": 59.1, "speed": 1.3, "cuts": 35, "captions": 78}
+      ],
+      "capcut_project_folder": "C:\\Users\\ADMIN\\AppData\\Local\\CapCut\\User Data\\Projects\\com.lveditor.draft",
+      "workflow_doc": "WORKFLOW.md"
+    }
+  },
+
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "aspect": "9:16",
+    "fps": 30,
+    "target_seconds": {"min": 59, "max": 70, "default": 60},
+    "app_export": {"file_name": "최종_편집본.mp4", "speed": 1.0, "note": "앱에서는 1배속으로 내보내고 배속은 캡컷에서 건다"}
+  },
+
+  "pacing": {
+    "global_speed": 1.3,
+    "global_speed_talky_multi_product": 1.4,
+    "long_action_speed": 2.0,
+    "long_action_examples": ["박스·칸 손으로 뜯기", "포장 벗기기"],
+    "cut_seconds_after_speed": {"median": [0.8, 1.3], "min": 0.4, "max": 4.5},
+    "cuts_per_minute": [35, 70],
+    "in_sentence_pause": {"cut_if_longer_than": 0.45, "shorten_to": 0.3},
+    "remove_silence": true,
+    "word_edge_padding_seconds": {"head": 0.15, "tail_until_voice_decays": true, "extend_if_clipped": [0.2, 0.3]}
+  },
+
+  "captions": {
+    "source": "실제 말한 그대로 (자동 자막 후 제품명·가격 검수)",
+    "font": {
+      "name": "셀럽 레이디",
+      "app": "CapCut",
+      "capcut_font_resource_id": "7538714659671559441",
+      "capcut_category": "즐겨찾기",
+      "fallback": "Noto Sans KR Black"
+    },
+    "size_capcut": 14,
+    "color": "#FFFFFF",
+    "stroke": {"color": "#000000", "capcut_style_stroke_width": 0.06, "capcut_border_width": 0.08},
+    "shadow": false,
+    "background": false,
+    "position": {"anchor": "center", "capcut_transform_y": 0.0, "note": "화면 정가운데"},
+    "alignment": "center",
+    "line_max_width_ratio": 0.82,
+    "line_spacing": 0.02,
+    "lines_per_caption": 1,
+    "eojeol_per_caption": [2, 3],
+    "chars_per_caption": [4, 9],
+    "caption_seconds": {"median": [0.53, 0.63], "min": 0.2, "max": 1.13},
+    "animation": "none",
+    "emphasis": {
+      "color": "#FF0000",
+      "use_for": ["가격", "가격 불만", "의외의 사실 강조 단어"],
+      "examples": ["심지어", "가격도 비싸;", "3,800원이에요.."],
+      "max_per_video": 3
+    },
+    "punctuation_style": ["물음표로 끝나는 훅(…거든요?, …일까요?)", "말줄임 '..'은 아쉬움·당황", "느낌표는 리액션"]
+  },
+
+  "zoom": {
+    "type": "컷 단위 고정 확대 (키프레임 없음)",
+    "normal_scale": 1.0,
+    "punch_in_scale": [1.06, 1.23],
+    "hook_first_cut_max_scale": 1.44,
+    "use_on": ["훅 0~8초 구간", "가격·강조 대사", "단면 클로즈업"],
+    "share_of_cuts": [0.05, 0.27]
+  },
+
+  "audio": {
+    "voice": {"original_volume": 1.0, "boost_quiet_lines_to": 1.2},
+    "hook_voiceover": {
+      "enabled": true,
+      "seconds": [0, 10],
+      "method": "캡컷 음성 녹음으로 따로 녹음 (원본 소리 아님)",
+      "speed": [1.2, 1.5],
+      "over": ["패키지 들고 있는 컷", "제품 라인업 컷"]
+    },
+    "bgm": {
+      "default": "none",
+      "seasonal": {"enabled_for": ["크리스마스", "시즌 한정"], "volume": 0.10, "fade_out_seconds": 0.6, "span": "처음부터 끝까지", "replaces_sfx": true}
+    },
+    "sfx": [
+      {"name": "Variety Show Inspiration_01", "when": "0초 오프닝", "volume": [0.5, 0.6], "count": 1},
+      {"name": "卡通“滴”声", "when": "훅 끝·첫 전환 (딩)", "volume": 1.0, "count": [2, 3]},
+      {"name": "퐁당", "when": "자막·컷이 바뀌는 박자", "volume": 1.0, "count": [20, 27]},
+      {"name": "Drum pop scene switching(1171194)", "when": "제품·칸이 바뀔 때", "volume": 1.0, "count": [4, 5]},
+      {"name": "Finger snap mid with reverb 5(1401073)", "when": "포인트 대사", "volume": 1.0, "count": [5, 6]},
+      {"name": "Kakan! (Clap tree, Japanese style, with effects)", "when": "점수·판정", "volume": [0.33, 0.45], "count": [2, 3]},
+      {"name": "Culin. It looks like a light bulb mark is on the head.", "when": "깨달음·'아 이거구나'", "volume": [0.15, 0.3], "count": 3},
+      {"name": "Money Chakin(1184192)", "when": "가격 말할 때", "volume": [0.4, 0.7], "count": 1},
+      {"name": "Mouse click sound", "when": "고르기·선택", "volume": 1.0, "count": [1, 2]},
+      {"name": "Cupeen, invention, idea_1(1291233)", "when": "아이디어·발견", "volume": 0.24, "count": 1},
+      {"name": "Pot (water drop)", "when": "작은 리액션", "volume": [0.43, 1.0], "count": 1}
+    ]
+  },
+
+  "color": {
+    "apply_to": "모든 컷 동일",
+    "capcut_adjust": {
+      "temperature": [-0.2, -0.1],
+      "tone": [0.1, 0.2],
+      "smart_color_adjust": 0.3,
+      "brightness": [-0.06, 0.1],
+      "contrast": 0.1,
+      "light_sensation": 0.1
+    }
+  },
+
+  "beauty": {
+    "apply_to": "얼굴 나오는 모든 컷",
+    "capcut_face": {"부드럽게": [0.4, 0.6], "잡티 지우기": [0.5, 0.7], "밝은 눈": 0.3, "고르게": 0.1, "V라인": 0.14}
+  },
+
+  "structure": {
+    "hook": {
+      "within_seconds": 3,
+      "source": "콘티 첫 줄 (실제로 말했으면 길이 넘쳐도 무조건 포함)",
+      "patterns": ["아니 이거 …거든요?", "이거 구하려고 무려 …?", "아니 …라는데 저는 오늘 …"],
+      "visual": ["전체 라인업", "포장", "한입", "단면"],
+      "hook_shots": 4
+    },
+    "templates": {
+      "multi_product": {
+        "examples": ["1116", "1123"],
+        "seconds": [60, 70],
+        "order": ["hook", "product_block × N", "outro"],
+        "product_block_seconds": [8, 15],
+        "product_block": ["포장 들어 보이기", "고른 이유", "개봉·단면", "한입 (베어 무는 순간)", "짧은 반응 여러 개", "가격 한마디", "N점 드릴게요"],
+        "outro": ["1위 제품", "댓글 질문"],
+        "outro_seconds": 3
+      },
+      "numbered_boxes": {
+        "examples": ["1210 (1) 어드벤트 캘린더"],
+        "seconds": [55, 62],
+        "order": ["hook", "box_block × N", "outro"],
+        "box_block_seconds": [4, 5],
+        "box_block": ["'이번엔 N번' 얼굴", "손으로 칸 눌러 뜯고 꺼내기 (2배속)", "베어 무는 순간", "맛 한마디 1~2개"],
+        "reactions_per_box": [1, 2],
+        "outro": ["마무리 리액션 (예: 배 터지겠다)", "댓글 질문 (A냐 B냐)"],
+        "outro_seconds": 4
+      }
+    },
+    "ending": {"type": "댓글 질문", "required": true, "example": "여러분은 하루에 하나씩 뜯으실 거예요? 아니면 저처럼 한 번에 뜯으실 건가요? 댓글로 적어주세요!"}
+  },
+
+  "hard_rules": [
+    {"id": "face_when_talking", "rule": "말하는 동안은 카메라를 보는 얼굴이 보인다 (맛·점수·의견·마무리)"},
+    {"id": "narration_only_over_eating", "rule": "다른 화면 위 목소리(나레이션)는 먹는 장면 위에만. 첫 10초 훅 녹음은 예외"},
+    {"id": "same_product_detail", "rule": "제품 설명 줄은 같은 제품의 디테일컷으로 처음부터 끝까지 덮는다. 다른 제품 컷 금지. 제품당 최대 3컷, 같은 모습 두 번 금지"},
+    {"id": "show_opening", "rule": "개봉 장면 필수. 칸·박스는 손으로 눌러 뜯고 꺼내는 순간까지 (봉지만 꺼내는 장면 X)"},
+    {"id": "show_bite", "rule": "베어 무는 순간 필수 (입으로 가져가 물고 떼기까지 약 3초). 이미 씹는 장면만은 X"},
+    {"id": "cross_section", "rule": "단면·내용물 컷은 필링·속재료 말할 때 그 위에"},
+    {"id": "no_clipped_words", "rule": "첫 음절·말끝이 잘리면 안 됨. 잘린 느낌이면 0.2~0.3초 늘림"},
+    {"id": "no_repeat_takes", "rule": "다시 말한 대사는 가장 또렷한 테이크 하나만"},
+    {"id": "no_fragments", "rule": "혼자 떨어진 낱말·군말 조각(칸을, 먼저, 음, 아) 컷 금지"},
+    {"id": "no_silent_chew", "rule": "말 없는 1초짜리 씹는 컷은 따로 넣지 않음"},
+    {"id": "reaction_needs_context", "rule": "'오 진짜네?' 같은 리액션 앞에는 무엇에 대한 반응인지 알 수 있는 대사를 붙인다"},
+    {"id": "keep_conti_lines", "rule": "콘티 첫 줄 훅·마지막 댓글 질문은 길이 때문에 빼지 않는다. 콘티는 뼈대, 즉흥 리액션은 살린다"},
+    {"id": "no_duplicate_shot", "rule": "똑같은 장면 두 번 사용 금지"},
+    {"id": "preview_before_deploy", "rule": "배포·업로드 전에 저해상도 미리보기로 먼저 확인"}
+  ],
+
+  "app_mapping": {
+    "repo": "CHOOMINSEON/iyo_u_u",
+    "guided_style": {"multi_product": "product_mukbang", "numbered_boxes": "vlog"},
+    "code_refs": {
+      "channel_measurements": "studio/guided.py CHANNEL_STYLE",
+      "face_talk_rule": "studio/guided.py rules['face_talk']",
+      "conti_protect_fragments": "PR #31"
+    },
+    "not_done_in_app": ["배속", "자막 폰트·스타일", "효과음", "BGM", "색보정", "뷰티", "줌"],
+    "note": "앱은 컷·순서·자막 텍스트까지. 위 항목은 캡컷에서 이 파일 값대로 입힌다"
+  }
+}
