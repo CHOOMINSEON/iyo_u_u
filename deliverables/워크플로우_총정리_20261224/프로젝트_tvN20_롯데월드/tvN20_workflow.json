@@ -1,0 +1,183 @@
+{
+ "project": "tvN 20주년 롯데월드 통대관 브이로그 숏폼",
+ "account": "이요링 (푸드 리뷰 계정, 행사·현장 체험 브이로그)",
+ "date": "2026-12-20",
+ "format": {
+  "ratio": "9:16",
+  "work_res": "1080x1920",
+  "final_res_by_user": "2160x3840",
+  "fps": 30
+ },
+ "inputs": {
+  "drive_folder": "https://drive.google.com/drive/folders/14BcNU4aI_0CDxt9WHhKQ-nKs4rhckIwt",
+  "narration_source": "20261220_024642.mp4 (셀카 녹화 190초, 전면 카메라라 좌우반전 필요)",
+  "scene_sources": "행사 촬영 클립 약 45개(약 18GB) + 사진 8장",
+  "script_sections": [
+   "① 후킹 + 웰컴백",
+   "② 초대·현장",
+   "③ 무대 라인업(MC 붐, 기프트, 놀토, izna)",
+   "④ 2027 기대작(하트비트)",
+   "⑤ 필수 마무리 'tvN과 놀고 내년에 또 보자! 즐거움엔 tvN'"
+  ]
+ },
+ "tools": {
+  "asr": "faster-whisper medium, CPU int8 (HF_HUB_DISABLE_XET=1, 오디오는 ffmpeg로 numpy 디코딩해서 전달)",
+  "time_stretch": "rubberband-cli 3.3 R3 엔진 (rubberband -3 -T 배속)",
+  "denoise": "ffmpeg highpass=f=70 + afftdn=nr=8:nf=-45:tn=1",
+  "loudness": "ffmpeg loudnorm I=-16 TP=-1.5 LRA=11",
+  "sharpness": "270x480 흑백 10fps 라플라시안 분산 + 프레임 차이(흔들림) → 창 점수 mean(sharp)/(1+mean(motion)/8)",
+  "pan_detect": "OpenCV phaseCorrelate 프레임 간 x 이동 누적",
+  "face_retouch": "OpenCV 4 Haar 얼굴 검출 → 타원 마스크 × YCrCb 피부색 마스크 → bilateral 2회 → 55% 섞기",
+  "scene_id_rule": "얼굴로 사람을 판별하지 않고 화면 글자·MC 멘트·전광판 문구로 장면을 찾음"
+ },
+ "pipeline": [
+  {
+   "step": 1,
+   "name": "원본 수집",
+   "do": "드라이브 폴더 파일 목록 → drive.usercontent.google.com 직접 다운로드"
+  },
+  {
+   "step": 2,
+   "name": "나레이션 받아쓰기",
+   "do": "whisper + 10ms RMS 음량 곡선, 같은 문장 여러 테이크 중 마지막 깨끗한 테이크 선택"
+  },
+  {
+   "step": 3,
+   "name": "나레이션 컷",
+   "do": "문장 조각 이어 붙이기",
+   "params": {
+    "gap_between_sentences_s": 0.01,
+    "cut_internal_pause_over_s": 0.08,
+    "silence_threshold": "max(p15+6, p95-32) dB",
+    "edge_protect": "경계는 threshold-8dB까지 살려 첫 자음 보호",
+    "fade_ms": 4,
+    "gap_fill": "룸톤(원본 188.6~190.1초)",
+    "end_tail_s": 0.3
+   }
+  },
+  {
+   "step": 4,
+   "name": "나레이션 음질",
+   "do": "노이즈 제거 → R3 배속 → loudnorm",
+   "params": {
+    "speed": 1.2
+   }
+  },
+  {
+   "step": 5,
+   "name": "장면 목록",
+   "do": "컨택트 시트로 장면 확인, 나레이션 단어 경계 = 컷 경계"
+  },
+  {
+   "step": 6,
+   "name": "선명한 구간 고르기",
+   "do": "후보 클립의 선명도·흔들림 점수로 최적 시작점 선택"
+  },
+  {
+   "step": 7,
+   "name": "장면 컷 렌더",
+   "do": "컷마다 정확한 프레임 수로 렌더(-frames:v) → concat",
+   "params": {
+    "crf_shot": 18,
+    "crf_concat": 20
+   }
+  },
+  {
+   "step": 8,
+   "name": "후킹 셀카",
+   "do": "나레이션과 같은 원본 구간을 같은 배속으로 → 입모양 일치, hflip, 얼굴 잡티 55% 보정, 소리 없음"
+  },
+  {
+   "step": 9,
+   "name": "현장음",
+   "do": "장면 원본 소리 -20dB + highpass 80 + afftdn, 컷마다 10ms 페이드, 후킹 구간은 무음"
+  },
+  {
+   "step": 10,
+   "name": "합본",
+   "do": "현장음 + 나레이션 amix(normalize=0) + alimiter 0.89 → 약 -15 LUFS"
+  },
+  {
+   "step": 11,
+   "name": "자막 SRT",
+   "do": "10자 이내 31줄, 문장 시작은 컷 경계에 고정, 문장 안은 글자 수 비율 배분, 문구는 실제 발음대로"
+  },
+  {
+   "step": 12,
+   "name": "검증",
+   "do": "합본 받아쓰기, silencedetect(-40dB/0.05초), 프레임 수 = 나레이션 길이, 컨택트 시트"
+  },
+  {
+   "step": 13,
+   "name": "전달",
+   "do": "대화로 파일 전송 + 드라이브 '편집본_v6' 폴더(커넥터 한도 약 7MB → 큰 영상은 미리보기 화질만) + git 커밋"
+  }
+ ],
+ "revisions": [
+  {
+   "v": 1,
+   "change": "첫 편집: 1.3배속 30초, 자막 SRT, 컷편집표"
+  },
+  {
+   "v": 2,
+   "change": "'놀라운 토요일' 테이크 삭제(놀토만), 배속 기계음 개선(R3), 후킹 = 내가 웰컴백 들고 말하는 셀카, 중간 자막 전부 제거"
+  },
+  {
+   "v": 3,
+   "change": "무음 0.1초로 정리, 흔들리고 흐린 초반 장면을 선명한 컷으로 교체, 컷을 나레이션 단어 경계에 맞춤"
+  },
+  {
+   "v": 4,
+   "change": "무음 0.01초, 3~5초에 사람 많은 롯데월드(회전목마) 장면"
+  },
+  {
+   "v": 5,
+   "change": "배속 1.3 → 1.2배(말이 너무 빠름), 인파 바로 다음 컷 = 사람 없는 tvN 장면"
+  },
+  {
+   "v": 6,
+   "change": "후킹 얼굴 잡티 55% 보정, 회전목마는 오른쪽→왼쪽 회전 전체(2배속), 5초 컷 = 손목밴드 손목 드는 장면, 현장음 -20dB+노이즈 제거, '놀토' 첫소리 보호"
+  },
+  {
+   "v": "final",
+   "change": "나레이션 합본 + SRT(실제 발음대로) → 사용자가 캡컷에서 최종본 완성"
+  }
+ ],
+ "user_final_vs_v6": {
+  "final_file": "1220 tvN 20주년 행사.mp4 (20.78초, 2160x3840, 30fps, 24Mbps)",
+  "cover_frame": "맨 앞 0.1초(3프레임)에 썸네일 컷: 가든스테이지 앞 셀카 사진 + 큰 흰 글씨 '롯데월드 통대관'",
+  "speed": "v6 전체를 약 1.045배 더 빠르게(21.7 → 20.68초 + 표지 0.1초). 나레이션 기준 약 1.25배",
+  "captions": "SRT를 영상에 구움: 흰 글씨+그림자, 화면 가운데, 한 줄",
+  "cut_changes": [
+   "없음: v6의 18컷 순서·구간을 그대로 씀(컷 경계가 모두 같은 비율로 당겨짐)"
+  ],
+  "measured": {
+   "cuts": "표지 포함 19컷 / 20.78초",
+   "longest_silence_s": 0.115,
+   "loudness_lufs": -9.8,
+   "lra": 2.2
+  },
+  "caption_edit": "SRT 한 줄만 '놀토 멤버들,' → '놀토 멤버들에'로 고침"
+ },
+ "learnings": [
+  "v6 컷 구성은 그대로 최종본이 됨 → 이번 방식(나레이션 단어 경계 컷 + 선명도 선택)이 맞음",
+  "행사 브이로그는 20초 안팎, 나레이션 1.2배(최종 약 1.25배)가 맞음. 1.3배는 무음까지 빼면 너무 빠름",
+  "무음은 0.01초까지 줄이되 단어 첫 자음(ㄴ·ㅁ 같은 약한 소리)은 경계 보호로 살림",
+  "후킹 1컷은 반드시 본인이 소품을 들고 말하는 셀카, 입모양이 맞게 나레이션과 같은 구간",
+  "후킹 다음 3~5초는 사람 많은 선명한 현장 장면 → 바로 다음은 사람 없는 장면으로 대비",
+  "카메라가 도는(패닝) 장면은 중간에 끊지 말고 회전 전체를 배속으로 넣음",
+  "흔들리거나 흐린 컷은 쓰지 않음(선명도 점수로 고름)",
+  "장면 영상에도 현장음을 -20dB로 깔고 노이즈 제거, 아예 무음이면 어색함",
+  "후킹 얼굴은 잡티 50~60% 보정",
+  "자막은 실제로 말한 대로, 10자 이내 한 줄, 가운데",
+  "사용자는 맨 앞에 3프레임짜리 썸네일 컷(큰 제목 글씨)을 붙임",
+  "결과물은 사용자 구글 드라이브 원본 폴더 안에 버전 폴더로 넣음",
+  "최종 음량은 캡컷에서 약 -10 LUFS까지 올림(채널 중앙값 -8.9와 비슷). 우리 합본 -15 LUFS는 작업용",
+  "사용자는 최종에서 전체를 약 1.05배 더 당김 → 다음엔 처음부터 약 1.25배로 제안"
+ ],
+ "outputs": {
+  "repo": "deliverables/tvn20_lotteworld/v6/ (scene_cut_v6.mp4, narration_v6_1.2x/1.0x.m4a, final_v6.mp4, final_v6.srt, 컷편집표_v6.md)",
+  "timeline_json": "deliverables/tvn20_lotteworld/final/timeline_v6.iyoring.json (컷 스튜디오 '편집 목록 불러오기'용)",
+  "drive": "https://drive.google.com/drive/folders/10VabPknPbA8QjLbCltTUC1zZXq8nPk2C"
+ }
+}
