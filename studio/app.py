@@ -617,6 +617,30 @@ def _preview_path(ident):
     return DATA / 'assets' / ident / 'preview.mp4'
 
 
+def _preview_intact(path):
+    """MP4 상자를 끝까지 따라가 파일이 온전한지 본다(내용은 풀지 않아 바로 끝난다).
+
+    사본을 만드는 도중 앱이 꺼졌다 켜지면 남은 ffmpeg와 새 ffmpeg가 같은 임시 파일에 함께 써서, 끝에 군더더기가 붙고
+    안쪽이 깨진 사본이 '준비됨'으로 남았다(2026-12-24). 크기가 들어맞지 않으면 버리고 다시 만든다.
+    """
+    try:
+        size, offset, kinds = path.stat().st_size, 0, set()
+        with path.open('rb') as file:
+            while offset + 8 <= size:
+                file.seek(offset)
+                head = file.read(16)
+                length = int.from_bytes(head[:4], 'big')
+                if length == 1:
+                    length = int.from_bytes(head[8:16], 'big')
+                if length < 8:
+                    return False
+                kinds.add(head[4:8])
+                offset += length
+        return offset == size and {b'moov', b'mdat'} <= kinds
+    except OSError:
+        return False
+
+
 def _make_preview(asset):
     import threading
     from .media import color_filter, run_ffmpeg
@@ -626,9 +650,15 @@ def _make_preview(asset):
     ident = asset['id']
     with _preview_gate:
         path = _preview_path(ident)
-        if path.exists():
+        if _preview_intact(path):
             return
-        partial = path.with_name('preview.part.mp4')
+        # 임시 파일 이름은 매번 다르게: 앞서 꺼진 앱의 ffmpeg가 아직 쓰고 있어도 섞이지 않는다.
+        for stale in path.parent.glob('preview*.part.mp4'):
+            try:
+                stale.unlink()
+            except OSError:
+                pass   # Windows에서 아직 쓰는 중인 파일. 다음에 지운다.
+        partial = path.with_name(f'preview.{secrets.token_hex(8)}.part.mp4')
         meta = asset['metadata']
         scale = "scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)'"
         args = ['-protocol_whitelist', 'file,pipe', '-i', worker.asset_path(ident), '-map', '0:v:0', '-map', '0:a:0?',
@@ -637,6 +667,8 @@ def _make_preview(asset):
                 '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', '-f', 'mp4', partial]
         try:
             run_ffmpeg(args, DATA / 'work' / ('preview-' + ident), expected_seconds=float(meta.get('duration') or 0))
+            if not _preview_intact(partial):
+                raise ValueError('재생용 사본이 온전하지 않습니다.')
             os.replace(partial, path)
         except Exception:
             partial.unlink(missing_ok=True)
@@ -651,10 +683,10 @@ def preview_status(ident: str):
     asset = db.get_asset(ident)
     if asset['status'] != 'ready' or not asset['metadata'].get('has_video', True):
         return {'ready': False, 'available': False}
-    if _preview_path(ident).exists():
+    if _preview_intact(_preview_path(ident)):
         return {'ready': True, 'available': True}
     job = _preview_jobs.get(ident)
-    if job is None or (not job.is_alive() and not _preview_path(ident).exists() and not getattr(job, 'failed', False)):
+    if job is None or (not job.is_alive() and not getattr(job, 'failed', False)):
         def build():
             try:
                 _make_preview(asset)
@@ -664,6 +696,24 @@ def preview_status(ident: str):
         _preview_jobs[ident] = job
         job.start()
     return {'ready': False, 'available': not getattr(job, 'failed', False)}
+
+
+@app.post('/api/assets/{ident}/preview-rebuild')
+def rebuild_preview(ident: str):
+    """브라우저가 풀지 못한 재생용 사본을 버리고 다시 만든다(원본은 그대로)."""
+    db.get_asset(ident)
+    job = _preview_jobs.get(ident)
+    if job is None or not job.is_alive():
+        for attempt in range(10):
+            try:
+                _preview_path(ident).unlink(missing_ok=True)
+                break
+            except OSError:   # Windows는 브라우저에 보내는 중인 파일을 지울 수 없다. 연결이 닫히길 잠깐 기다린다.
+                if attempt == 9:
+                    raise HTTPException(409, '재생용 사본을 아직 쓰고 있어요. 잠시 뒤 다시 시도해 주세요.')
+                time.sleep(.3)
+        _preview_jobs.pop(ident, None)
+    return preview_status(ident)
 
 
 @app.get('/api/assets/{ident}/preview.mp4')
