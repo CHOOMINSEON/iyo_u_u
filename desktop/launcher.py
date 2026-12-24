@@ -142,12 +142,35 @@ def smoke(base, entry):
     print('Portable smoke passed: medium/VAD, 10GB/2h settings, auto-login/replay rejection, upload, acoustic silence removal/preview, shortened MP4 export/download.')
 
 
+def verify_update_certificates():
+    """실행 파일에 든 certifi 묶음만으로(이 PC의 인증서 저장소 없이) 업데이트 주소의 인증서가 검증되는지 확인한다."""
+    import ssl
+    import urllib.error
+    import urllib.request
+    import certifi
+    from desktop.updater import ASSET, LATEST, REPO
+    bundle = Path(certifi.where()).resolve()
+    if hasattr(sys, '_MEIPASS'):
+        assert bundle.is_relative_to(Path(sys._MEIPASS).resolve()), bundle
+    context = ssl.create_default_context(cafile=str(bundle))
+    # 두 번째 주소는 GitHub의 파일 서버로 넘어가므로 실제 내려받기 경로의 인증서까지 확인된다.
+    for url in (LATEST, f'https://github.com/{REPO}/releases/latest/download/{ASSET}'):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'IyoringCutStudio'}), timeout=30, context=context) as r:
+                r.read(1)
+        except urllib.error.HTTPError:
+            pass   # 요청 횟수 제한 같은 HTTP 응답은 인증서 검증을 통과한 뒤에 온다
+    print('Update certificates passed: GitHub verified with the bundled certifi CA file only.', flush=True)
+
+
 def run(smoke_test=False):
     configure()
     if not smoke_test:
         # 코드만 바뀐 새 버전이 있으면 받아서 적용(전체 zip을 다시 받지 않아도 됨)
         from desktop.updater import check_and_apply
         check_and_apply(os.environ['STUDIO_DATA_DIR'], lambda m: print(m, flush=True))
+    else:
+        verify_update_certificates()
     from filelock import FileLock
     from studio.settings import DATA, MODEL_DIR
     with FileLock(DATA / 'desktop.lock', timeout=0):
