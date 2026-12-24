@@ -59,3 +59,24 @@ def test_defaults_api_sends_workflow(owner):
     assert pm['workflow']['steps'] and body['common_workflow']['style'] == 'common'
     assert body['workflow_errors'] == []
     assert next(s for s in body['styles'] if s['key'] == 'oneshot')['workflow'] is None
+
+
+def test_event_vlog_flow_only_adds_steps():
+    flow = workflow_files.load()[0]['vlog']
+    assert flow['number'] == 5 and flow['steps'] and flow['checklist'] and flow['settings'] == {}
+    assert guided.STYLES['vlog']['target'] == (60, 70)  # 작업 순서만 보여 주고 자동 편집 값은 그대로
+
+
+def test_summary_bundle_matches_program_files():
+    """docs의 총정리 JSON과 프로그램이 읽는 파일의 기준 숫자·설정이 어긋나지 않는다."""
+    path = workflow_files.FOLDER.parent.parent / 'docs' / '워크플로우_총정리.json'
+    bundle = json.loads(path.read_text(encoding='utf-8'))
+    flows = workflow_files.load()[0]
+    assert {f['style'] for f in bundle['workflows']} == set(flows)
+    for item in bundle['workflows']:
+        item, flow = workflow_files.validate(item), flows[item['style']]
+        shared = set(item['numbers']) & set(flow['numbers'])
+        assert len(shared) >= 5
+        assert {k: item['numbers'][k] for k in shared} == {k: flow['numbers'][k] for k in shared}
+        assert all(flow['settings'][k] == v for k, v in item['settings'].items())
+    assert [t['style'] for t in bundle['types']] == list(guided.STYLES)
