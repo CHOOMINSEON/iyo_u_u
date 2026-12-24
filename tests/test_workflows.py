@@ -61,22 +61,18 @@ def test_defaults_api_sends_workflow(owner):
     assert next(s for s in body['styles'] if s['key'] == 'oneshot')['workflow'] is None
 
 
-def test_event_vlog_flow_only_adds_steps():
-    flow = workflow_files.load()[0]['vlog']
-    assert flow['number'] == 5 and flow['steps'] and flow['checklist'] and flow['settings'] == {}
-    assert guided.STYLES['vlog']['target'] == (60, 70)  # 작업 순서만 보여 주고 자동 편집 값은 그대로
+def test_event_flow_is_type_eight():
+    flow = workflow_files.load()[0]['event']
+    assert flow['number'] == 8 == list(guided.STYLES).index('event') + 1
+    assert flow['name'] == guided.STYLES['event']['name'] and flow['steps'] and flow['checklist']
+    assert guided.STYLES['event']['target'] == (18, 25) and guided.STYLES['vlog']['target'] == (60, 70)
 
 
-def test_summary_bundle_matches_program_files():
-    """docs의 총정리 JSON과 프로그램이 읽는 파일의 기준 숫자·설정이 어긋나지 않는다."""
-    path = workflow_files.FOLDER.parent.parent / 'docs' / '워크플로우_총정리.json'
-    bundle = json.loads(path.read_text(encoding='utf-8'))
-    flows = workflow_files.load()[0]
-    assert {f['style'] for f in bundle['workflows']} == set(flows)
-    for item in bundle['workflows']:
-        item, flow = workflow_files.validate(item), flows[item['style']]
-        shared = set(item['numbers']) & set(flow['numbers'])
-        assert len(shared) >= 5
-        assert {k: item['numbers'][k] for k in shared} == {k: flow['numbers'][k] for k in shared}
-        assert all(flow['settings'][k] == v for k, v in item['settings'].items())
-    assert [t['style'] for t in bundle['types']] == list(guided.STYLES)
+def test_merged_document_matches_program_files():
+    """docs의 통합 워크플로우 JSON과 프로그램이 읽는 파일이 똑같다."""
+    path = workflow_files.FOLDER.parent.parent / 'docs' / '통합_워크플로우' / '이요링_통합_워크플로우.json'
+    merged = json.loads(path.read_text(encoding='utf-8'))
+    files = {f.stem: json.loads(f.read_text(encoding='utf-8')) for f in workflow_files.FOLDER.glob('*.json')}
+    assert merged['workflows'] == files
+    assert [(t['number'], t['style']) for t in merged['video_types']] == list(enumerate(guided.STYLES, 1))
+    assert next(t for t in merged['video_types'] if t['style'] == 'event')['guideline_prompt'] == guided.GUIDELINES['event']

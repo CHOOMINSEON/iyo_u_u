@@ -142,6 +142,12 @@ STYLES = {
         'name': '영화·TV·애니 해석 리뷰 (말하는 영상 + 작품 장면)', 'target': (45, 65), 'hook': 'speech', 'narration': False,
         'max_silent_visual': 3.0, 'max_shot': None, 'frame': 'auto',
         'order': [], 'note': '심플 편집: 무음 제거 · 버벅인 부분 제거 · 가장 잘 말한 테이크만 · 말끝 보존 · 순서와 길이 그대로. 작품 장면은 직접 연결합니다.'},
+    'event': {
+        # 행사 브이로그 완성본 1220(tvN 20주년 롯데월드, 20.8초)에서 배운 값: 셀카로 소품 들고 말하는 후킹 → 나레이션 1.25배 →
+        # 행사 장면을 나레이션 단어 경계마다 바꿔 덮음. 무음은 0.01초까지, 장면 영상 현장음은 -20dB.
+        'name': '행사 브이로그 (셀카 후킹 + 나레이션 + 행사 장면)', 'target': (18, 25), 'hook': 'speech', 'narration': True,
+        'max_silent_visual': 2.2, 'max_shot': 2.2, 'frame': 'auto',
+        'order': [], 'note': '20초 안팎, 나레이션 약 1.25배. 셀카 후킹 뒤 사람 많은 현장 → 빈 장면 대비, 무음 0.01초, 장면 현장음 -20dB.'},
 }
 
 # 유형별 작업 순서(studio/workflows/*.json). settings가 있으면 위 시작값을 덮어쓴다. 사람이 읽는 설명은 docs/워크플로우_*.md.
@@ -166,6 +172,16 @@ CHANNEL_STYLE = {'multi_product': {'speed': 1.4, 'source_kept_ratio': 0.042, 'au
                  'median_cut': 1.0, 'cuts_per_minute': (28, 48), 'loudness_lufs': (-9.3, -8.6),
                  'caption': {'position': 'center', 'words_per_caption': (2, 5), 'font': 'bold white, black outline'},
                  'structure': ['hook(face or food close-up)', 'cooking/unboxing close-ups', 'eating with face', 'verdict/question to camera']}
+
+# 행사 브이로그(STYLES['event']) 편집 값. 완성본 1220 실측: 20.78초, 표지 포함 19컷, 가장 긴 무음 0.115초, -9.8 LUFS.
+EVENT_PLAYBACK = 1.25      # 나레이션 배속(1.3배는 무음까지 빼면 너무 빠름, 1.2배로 낸 걸 사용자가 약 1.25배로 당김)
+EVENT_PAUSE_KEEP = .05     # 문장 안 쉼을 자를 때 다음 단어 앞에 남기는 여유(약한 첫 자음 'ㄴ' 보호)
+EVENT_PAUSE_MIN = .05      # 이보다 긴 문장 안 쉼은 모두 자른다(남는 틈 약 0.01초)
+SCENE_AUDIO_VOLUME = .1    # 말 없는 장면 영상의 현장음 -20dB(완전 무음은 어색하다는 피드백)
+CHANNEL_STYLE['event_1220'] = {'seconds': 20.78, 'cuts': 19, 'cover_frames': 3, 'playback': 1.25, 'max_silence': 0.115,
+                               'loudness_lufs': -9.8, 'hook': 'selfie holding the prop, lip-synced narration, mirrored, skin retouch 50-60%',
+                               'after_hook': 'crowded sharp scene then an empty scene', 'pan': 'keep the whole camera turn, speed it up',
+                               'scene_audio_db': -20, 'caption': 'spoken wording, <=10 chars, one line, center'}
 
 # 장면 역할 우선순위(한 프레임에 여러 태그가 있을 때)
 VISUAL_ROLES = ['eating', 'crosssection', 'cutting', 'opening', 'cooking', 'packaging']
@@ -401,12 +417,16 @@ def parse_guideline(text, style='oneshot'):
         rules.update(tight=True, no_trim=True, hook='none', protect_silent=False)
         rules['applied'] = [a for a in rules['applied'] if not a.startswith('목표 길이')]
         rules['applied'] += ['문장 사이·문장 안의 무음 제거', '여러 번 말한 문장은 가장 잘 말한 한 번만', '말한 순서 그대로 · 길이 맞추려고 빼지 않음']
+    if style == 'event':
+        # 행사 브이로그(완성본 1220): 나레이션 문장 사이·안의 쉼을 거의 다 빼고, 장면 영상 현장음은 -20dB로 깐다.
+        rules.update(tight=True, event=True)
+        rules['applied'] += ['문장 사이·문장 안 쉼을 0.01초까지 줄임(단어 첫 자음은 살림)', f'말 없는 장면은 현장음 {round(20 * math.log10(SCENE_AUDIO_VOLUME))}dB + 노이즈 제거']
     food = style in ('oneshot', 'product_mukbang', 'cook_mukbang', 'restaurant')
     rules['bites'] = food   # 먹방: 먹는 화면 위에 바로 뒤 소감 목소리를 깐다(시식 나레이션)
     # 목표 길이는 '완성본(배속 후)' 길이다. 사용자는 캡컷에서 배속을 건다(완성본 1123: 1.3배속, 1116: 1.4배속).
     # 그래서 원본에서 남길 분량 = 목표 × 배속. 이전엔 배속 전 길이로 맞춰 맛 평가 문장이 너무 많이 빠졌다(1123 대비 6문장).
     m = re.search(r'(\d(?:\.\d+)?)\s*배(?:속)?', text)
-    rules['playback'] = float(m[1]) if m and 1 <= float(m[1]) <= 2 else (1.0 if re.search(r'배속\s*(없|안|하지)', text) or not food else 1.3)
+    rules['playback'] = float(m[1]) if m and 1 <= float(m[1]) <= 2 else (1.0 if re.search(r'배속\s*(없|안|하지)', text) else EVENT_PLAYBACK if style == 'event' else 1.3 if food else 1.0)
     if rules['playback'] != 1:
         rules['applied'].append(f'목표 길이는 {rules["playback"]:g}배속 후 기준 · 원본 분량 {rules["target"][0] * rules["playback"]:.0f}~{rules["target"][1] * rules["playback"]:.0f}초 남김(배속은 캡컷에서)')
     rules['overlay_eating'] = food and not re.search(r'평가\s*소리.*얹지\s*마|화면\s*바꾸지\s*마', text)
@@ -1055,8 +1075,11 @@ def voiced(analysis):
     return out
 
 
-HEAD_MAX = .6   # 목소리(VAD) 시작보다 앞으로 당길 수 있는 최대 거리
-HEAD_FAR = 2.   # 0.6초를 당겨도 아직 말하는 중이면 여기까지 더 찾아본다(조용한 곳을 만날 때만)
+HEAD_MAX = .6   # 조용한 곳을 못 만났을 때(씹는 소리 등) 목소리(VAD) 시작보다 앞으로 당길 수 있는 최대 거리
+# 말 첫머리 안의 짧은 조용함(받침·된소리 앞 막힘, 약 0.1초)은 말이 이어지는 것으로 본다.
+# 퐁신당 1206 '(숫자) 칸을 열면': '칸' 뒤 60~80ms 막힘에서 멈춰 '칸'의 첫소리가 잘렸다(사용자: '말이 끊긴 부분').
+HEAD_CLOSURE = 12
+HEAD_FAR = 2.   # HEAD_MAX까지 당겨도 아직 말하는 중이면 여기까지 더 찾아본다(조용한 곳을 만날 때만)
 
 
 def _loud(envelope, a, b, share=.6):
@@ -1071,7 +1094,7 @@ def speech_head(envelope, start, lo=0.):
 
     1122 원본: '단짠단짠한데'(VAD 324.66초)와 '호지차 맛이 난다'(VAD 461.59초)는 실제 말소리가 0.35~0.4초 먼저
     시작했다. VAD 시작부터 잘라 '짠한데', 'ㅈ차맛'처럼 첫 글자가 잘렸다(사용자 피드백 '중간중간 끊겨'). 음량이 말소리 크기
-    (바닥과 말소리 기준의 가운데)로 이어지는 곳까지 최대 0.6초 앞으로 당긴다. 정보가 없으면 그대로.
+    (바닥과 말소리 기준의 가운데)로 이어지는 곳까지 최대 HEAD_FAR초 앞으로 당긴다(받침 앞 짧은 막힘은 건너뜀). 정보가 없으면 그대로.
     """
     if not envelope:
         return start
@@ -1086,7 +1109,7 @@ def speech_head(envelope, start, lo=0.):
             first_near = j if j >= near else first_near
         else:
             quiet += 1
-            if quiet > (6 if j >= near else 12):   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
+            if quiet > HEAD_CLOSURE:   # 귀멸의칼날 5종 808.8초 '살짝 뻑뻑한 감은 있는데': VAD는 810.46초부터라 '퍽 감은'으로 시작했다
                 break
     else:
         first = first_near   # 조용한 곳을 못 만났다: 말 시작이 아니라 계속되는 소리(씹는 소리 등)
@@ -1228,8 +1251,11 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
             # 문장 안의 쉼도 뺀다. 쉼 앞 단어의 말끝은 살린다(말끝 흐림 방지).
             cuts = []
             for a, b in s.get('pauses', []):
-                c0, c1 = (a + speech_tail(envelope, a, .06), b - .08) if quiet else (a + speech_tail(envelope, a), b - pre)
-                if c1 - c0 >= .12:
+                if rules.get('event'):
+                    c0, c1 = a + (speech_tail(envelope, a, .06) if envelope else .06), b - EVENT_PAUSE_KEEP
+                else:
+                    c0, c1 = (a + speech_tail(envelope, a, .06), b - .08) if quiet else (a + speech_tail(envelope, a), b - pre)
+                if c1 - c0 >= (EVENT_PAUSE_MIN if rules.get('event') else .12):
                     cuts.append((c0, c1))
             unit['pauses'] = cuts
         elif s.get('voice'):
@@ -1263,7 +1289,7 @@ def _units_for_asset(asset, frames, evidence, rules, notes):
                 if x['labels'] == ['chat'] and set(y['labels']) & {'describe', 'compare', 'intro'}:
                     x['labels'], x['role'] = ['describe'], 'describe'
     spans = [(u['speech_start'], u['speech_end']) for u in units]
-    for sh in ([] if rules.get('tight') else shots):   # 말 위주 편집(해석 영상)은 말 없는 장면을 따로 넣지 않는다
+    for sh in ([] if rules.get('tight') and not rules.get('event') else shots):   # 말 위주 편집(해석 영상)은 말 없는 장면을 따로 넣지 않는다
         if sh['role'] not in rules['keep']:
             continue
         # 음성과 겹치는 부분을 빼고 남는 '말 없는' 장면 조각만 별도 단위로
@@ -1534,7 +1560,7 @@ def _anchor_hook(kept):
     keep = [ask] + after[-1:]
     for u in keep:
         u['intro_anchor'] = True
-    out = [u for u in zone if not any(u is k for k in keep)]
+    out = [u for u in zone if not any(u is k for k in keep) and u.get('conti') is None]   # 콘티에 적은 대사는 남긴다
     return [u for u in kept if not any(u is x for x in out)], out
 
 
@@ -1780,8 +1806,14 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         units += _units_for_asset(asset, frames_by_asset.get(asset['id'], []), evidence, rules, notes)
     _mark_wrapup(units)
 
+    stray = stray_fragments(units)
+    conti_lines = rules.get('conti_lines') or []
     kept = []
     for u in units:
+        if u['kind'] == 'speech' and not u['drop'] and conti_lines:
+            u['conti'] = conti_line_index(u['text'], conti_lines)
+        if not u['drop'] and id(u) in stray and u.get('conti') is None:
+            u['drop'] = stray[id(u)]
         if u['drop']:
             removed.append({'asset_id': u['asset_id'], 'filename': u['filename'], 'start': u['start'], 'end': u['end'],
                             'reason_code': u['drop'][0], 'reason': u['drop'][1], 'text': u['text']})
@@ -1881,11 +1913,22 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         else:
             warnings.append('지시문의 남길 장면을 절반 이상 찾지 못해 일반 자동 편집으로 만들었어요. 장면 묘사를 더 구체적으로 써 주세요.')
             warnings += scene_warn
-    if rules.get('overlay_eating', True) and not scene_mode and not any(u.get('bed') == 'bites' for u in kept):   # 깔 먹는 컷이 있으면 _bite_bed가 한다
+    # 먹방이 아닌 유형(브이로그 등)도 '먹는 화면 위에만 소감 나레이션' 규칙이면 먹는 컷을 맛 평가 말 위에 얹는다. 깔 먹는 컷(bed)이 있으면 _bite_bed가 한다.
+    if (rules.get('overlay_eating', True) or rules.get('face_talk')) and not scene_mode and not any(u.get('bed') == 'bites' for u in kept):
         moments = [m for a in assets if a['analysis'].get('words') for m in _eating_moments(a, frames_by_asset.get(a['id'], []))]
         kept, overlaid, laid_units = overlay_eating(kept, extra=moments, eating_only=rules.get('face_talk', False))
         if overlaid:
             notes.append(f'맛 평가 {overlaid}곳에 먹는·단면 화면을 얹었어요(소리는 평가 발화 그대로). 타임라인에서 확인하세요.')
+    if rules.get('face_talk') and rules.get('no_silence') and not scene_mode:
+        # 사용자 규칙 '먹는 화면 위에만 소감 나레이션' + 무음 삭제: 소감 말 위에 얹지 못한 말없는 씹는 컷은 따로 넣지 않는다.
+        # 퐁신당 1206: 1초짜리 말없는 시식 컷 16개가 단독으로 남아 편집이 뚝뚝 끊겼다(사용자: '무음').
+        silent = [u for u in kept if u['kind'] == 'visual' and u['role'] == 'eating' and not u.get('bite') and not u.get('montage') and not u.get('bed')]
+        for u in silent:
+            kept.remove(u)
+            removed.append({'asset_id': u['asset_id'], 'filename': u['filename'], 'start': u['start'], 'end': u['end'],
+                            'reason_code': 'silence', 'reason': '말없는 먹는 컷: 소감 말 위에만 얹고 따로 넣지 않음', 'text': ''})
+        if silent:
+            notes.append(f'소감 말 위에 얹지 못한 말없는 먹는 컷 {len(silent)}개는 무음이라 뺐어요.')
     if rules.get('bite_bed') and not scene_mode:
         _anchor_names(kept)
         kept, extra = _anchor_hook(kept)
@@ -1896,8 +1939,10 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
         # 제품마다 처음 들고 설명한 말도 남긴다(소개 → 시식 → 평가 → 점수 구성. '먹방만 넣으면 안 된다').
         if not after_bite:   # 먹는 컷을 까는 편집은 이름(_anchor_names)과 제품마다 소감 하나를 따로 지킨다
             _anchor_product_intros(kept)
+        # 영상 콘티에 적어 둔 대사(후킹 첫 줄·마지막 댓글 질문 등)를 실제로 말했다면 길이 때문에 빼지 않는다.
+        # 퐁신당 1206: 콘티 첫 줄 후킹과 마지막 질문이 '우선순위 낮은 일반 발화'로 빠지고 1초짜리 조각만 남았다.
         order = sorted((u for u in kept if not (set(u['labels']) & MUST_KEEP) and not u.get('bite') and not u.get('after_bite')
-                        and not u.get('intro_anchor') and not u.get('bed')), key=lambda u: (score(u), -length(u)))
+                        and not u.get('intro_anchor') and not u.get('bed') and u.get('conti') is None), key=lambda u: (score(u), -length(u)))
         # 말이 이어지는 문장 묶음(끝나지 않은 문장 + 바로 뒤 이어지는 문장)은 같이 빼거나 같이 남긴다.
         # 1122 예시: '먹으면 순식간에 사라지고 / 편의점 네 군데가'까지만 남고 '돌아서 구매해야 된다는 게 별로였던 것 같고'가
         # 빠져 말이 중간에 끊겼다(사용자: '중간중간 끊겨있다니깐').
@@ -1919,7 +1964,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
             if after_bite and any(after_bite.get(id(z), 0) > 0 for z in group) and not any(
                     x is not z and x not in group and after_bite.get(id(x), 0) > 0 and x.get('taste_of') == z.get('taste_of') for x in kept for z in group):
                 continue   # 제품마다 먹어 본 소감 하나는 남긴다
-            if any(set(z['labels']) & MUST_KEEP or z.get('bite') or z.get('after_bite') or z.get('intro_anchor') for z in group):
+            if any(set(z['labels']) & MUST_KEEP or z.get('bite') or z.get('after_bite') or z.get('intro_anchor') or z.get('conti') is not None for z in group):
                 continue
             for z in group:
                 if z not in kept:
@@ -1946,7 +1991,15 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
     if not scene_mode:
         kept.sort(key=lambda u: (asset_order.get(u['asset_id'], 0), u['start']))
     moved = []
-    if rules['hook'] == 'speech' and len(kept) > 3 and not scene_mode:
+    first_line = [u for u in kept if u['kind'] == 'speech' and u.get('conti') == 0]
+    if first_line and not scene_mode:
+        # 콘티 첫 줄(후킹 대사)을 말했으면 그 말로 시작한다(다른 문장을 앞으로 옮기지 않음).
+        hook_unit = first_line[0]
+        for u in reversed(first_line):
+            kept.insert(0, kept.pop(kept.index(u)))
+        if kept.index(hook_unit) != 0 or any(u['start'] < hook_unit['start'] for u in kept if u not in first_line and u['kind'] == 'speech'):
+            moved.append({'text': hook_unit['text'], 'reason': '영상 콘티 첫 줄(후킹 대사)로 시작'})
+    elif rules['hook'] == 'speech' and len(kept) > 3 and not scene_mode:
         hook_unit = _pick_hook(kept)
         if hook_unit:
             idx = kept.index(hook_unit)
@@ -1964,7 +2017,7 @@ def plan(assets, rules, frames_by_asset=None, evidence=None, fps=30, check=lambd
     have = {l for u in kept for l in u['labels']}
     if ({'conclusion', 'repurchase'} & rules['keep']) and not ({'conclusion', 'repurchase'} & have) and rules['style'] in ('oneshot', 'product_mukbang', 'cook_mukbang', 'restaurant'):
         missing.append('실제로 말한 결론·재구매 의사를 찾지 못했어요. 추가하지 않았습니다.')
-    if 'packaging' in rules['keep'] and 'packaging' not in have and not any('packaging' in u['visual_roles'] for u in kept) and rules['style'] != 'vlog':
+    if 'packaging' in rules['keep'] and 'packaging' not in have and not any('packaging' in u['visual_roles'] for u in kept) and rules['style'] not in ('vlog', 'event'):
         missing.append('제품·포장이 보이는 장면 후보를 찾지 못했어요.')
     if 'eating' in rules['keep'] and not any(('eating' in u['labels']) or ('eating' in u['visual_roles']) for u in kept) and rules['style'] in ('oneshot', 'product_mukbang', 'cook_mukbang', 'restaurant'):
         missing.append('먹는 장면 후보를 찾지 못했어요.')
@@ -2126,6 +2179,57 @@ def _pick_hook(units):
             best = (score, u)
     return best[1] if best else None
 
+
+
+CONTI_MATCH = .7   # 문장 글자 중 이 비율 이상이 콘티 한 줄과 같은 순서로 겹치면 그 콘티 대사를 실제로 말한 것
+CONTI_SHORTEST = 8  # 이보다 짧은 말('신당 어드벤.' 같은 끊긴 시도)은 우연히 겹칠 수 있어 콘티 대사로 보지 않는다
+
+
+def conti_line_index(text, lines):
+    """실제로 말한 문장이 영상 콘티의 어느 대사 줄인지(0부터) → 없으면 None.
+
+    콘티는 '12칸'·'뜯어보겠습니다'로, 말은 '열두 칸'·'열어보겠습니다'로 조금 다르게 하기도 한다.
+    그래서 완전히 같지 않아도 된다: 문장 글자의 70% 이상이 한 줄과 같은 순서로 겹치면 그 줄로 본다.
+    """
+    body = norm(text)
+    if len(body) < CONTI_SHORTEST or not lines:
+        return None
+    best = None
+    for i, line in enumerate(lines):
+        target = norm(line)
+        same = sum(m.size for m in difflib.SequenceMatcher(None, body, target, autojunk=False).get_matching_blocks())
+        have = same / len(body)
+        if have >= CONTI_MATCH and (best is None or have > best[0]):
+            best = (have, i)
+    return best[1] if best else None
+
+
+INTERJECTION = re.compile(r'^(음+|어+|으+|아+|그+|저+|엄+|흠+|오+|와+|우와|헐)[.,…~?!]*$')
+
+FRAGMENT_GAP = 1.   # 낱말 하나짜리 미완성 조각 뒤로 이만큼 말이 없으면 이어지는 말이 없는 조각('칸을'·'먼저'·'저')
+
+
+def stray_fragments(units):
+    """앞뒤 말과 이어지지 않는 군말·낱말 조각 → {id(unit): (사유 코드, 사유)}.
+
+    퐁신당 1206 자동 편집: '음,'·'아,'가 문장 뒤에 붙어 남고, '칸을'·'먼저'처럼 다음 말이 몇 초 뒤에야 나오는
+    낱말 하나가 따로 컷으로 남아 말이 중간에 끊긴 것처럼 들렸다(사용자: '말이 끊긴 부분').
+    결론·점수·맛 평가 낱말("굿", "맛있다")은 조각으로 보지 않는다.
+    """
+    out = {}
+    speech = sorted((u for u in units if u['kind'] == 'speech' and not u.get('drop')), key=lambda u: (u['asset_id'], u['start']))
+    for i, u in enumerate(speech):
+        text = u['text'].strip()
+        if INTERJECTION.match(text) or not norm(text):
+            out[id(u)] = ('filler', '군말·감탄사만 있는 조각(음·아·어·오?)')
+            continue
+        if len(text.split()) > 1 or u['complete'] or len(norm(text)) > 4 or set(u['labels']) & (MUST_KEEP | {'taste', 'pro', 'con', 'price'}):
+            continue
+        nxt = speech[i + 1] if i + 1 < len(speech) and speech[i + 1]['asset_id'] == u['asset_id'] else None
+        end = u.get('speech_end', u['end'])
+        if nxt is None or nxt.get('speech_start', nxt['start']) - end > FRAGMENT_GAP:
+            out[id(u)] = ('fragment', '이어지는 말이 없는 낱말 조각(말이 끊긴 것처럼 들림)')
+    return out
 
 OVERLAY_ROLES = ('eating', 'crosssection', 'cutting', 'opening')
 
@@ -2819,6 +2923,8 @@ def _merge_clips(kept, assets, rules, fps):
             limit = meta[c['visual_asset_id']]['metadata']['duration']
             c['visual_start'] = max(0., min(c['visual_start'], limit - 2 / fps))
             c['visual_end'] = min(limit, max(c['visual_start'] + 1 / fps, min(c['visual_end'], c['visual_start'] + c['end'] - c['start'])))
+        if rules.get('event') and not any(x['text'] for x in c['guided']['units']):
+            c['volume'], c['denoise'] = SCENE_AUDIO_VOLUME, True   # 말 없는 행사 장면: 현장음 -20dB + 노이즈 제거
         if c['end'] > c['start']:
             out.append(c)
     return out
