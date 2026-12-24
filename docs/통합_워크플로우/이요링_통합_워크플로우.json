@@ -1,0 +1,3378 @@
+{
+ "format": "iyoring-all-rules",
+ "version": 3,
+ "updated": "2026-12-24",
+ "note": "사람과 Claude가 읽는 통합 규칙. 앱의 studio/workflows 폴더에 넣는 파일이 아니다. 앱이 읽는 형식은 workflows 아래 항목 하나씩이다.",
+ "merged_from": [
+  "이요링_편집_워크플로우_총정리.md / 이요링_편집규칙_총정리.json",
+  "전체_워크플로우_총정리.md / 전체_워크플로우.json",
+  "총정리.md / 총정리.json",
+  "iyo_workflow_v2.0.zip (영화리뷰_워크플로우.md / 영화리뷰_편집규칙.json)"
+ ],
+ "merge_decisions": [
+  {
+   "item": "영화 리뷰 계정(이요저장소) 규칙",
+   "conflict": "예전 총정리에는 \"심플 편집, 1.2배속\"만 있고, v2.0에는 자료 컷·효과음·커버까지 있음",
+   "using": "2026-12-24의 v2.0. \"심플 편집\"은 앱의 7번 유형 자동 편집에만 해당"
+  },
+  {
+   "item": "7번 유형 길이",
+   "conflict": "말한 길이 그대로 / 45~65초 / 60~65초 / 60~66초",
+   "using": "완성본 목표는 60~66초(v2.0). 앱 자동 편집은 말한 길이를 바꾸지 않고, 앱의 45~65초는 설정값일 뿐"
+  },
+  {
+   "item": "5번 유형 길이",
+   "conflict": "지침 글은 45~60초, 앱 설정은 60~70초",
+   "using": "60~70초(앱 설정과 총정리)"
+  },
+  {
+   "item": "배속",
+   "conflict": "먹방 1.3배 / 행사 1.2배·1.25배 / 영화는 Claude 배속 금지",
+   "using": "계정·유형별로 따로 둠: 먹방 1.3배 한 번, 행사 약 1.25배, 영화는 캡컷에서 직접"
+  },
+  {
+   "item": "배속 소리 방식",
+   "conflict": "tvN 작업 기록은 Rubber Band R3",
+   "using": "atempo(좌우 같은 녹음은 모노로 한 번). 2026-12-22 A/B 결과"
+  },
+  {
+   "item": "쉼",
+   "conflict": "먹방·행사 0.01초 / 영화 조각 사이 0.09초",
+   "using": "계정별로 따로 둠"
+  },
+  {
+   "item": "행사 문장 안 쉼 기준",
+   "conflict": "tvN 작업 기록 0.08초 / 행사 작업 순서 0.05초",
+   "using": "0.05초 넘으면 자르기(최종본 뒤에 정한 값)"
+  },
+  {
+   "item": "설치 앱 반영 상태",
+   "conflict": "\"새 빌드 필요\" / \"최신 설치판에 포함\"",
+   "using": "최신 설치판(desktop-windows-4e40148f)에 포함. 행사 유형(event)만 아직 앱에 없음"
+  }
+ ],
+ "shared_rules": {
+  "applies_to": "직접 촬영해서 만드는 영상. 힉스필드 UGC는 제외",
+  "rules": [
+   "답은 한국어로 한다.",
+   "실제로 말한 것만 쓴다. 말하지 않은 평가·결론은 만들지 않는다.",
+   "AI 목소리는 쓰지 않는다. 비는 대사는 직접 녹음한다.",
+   "원본은 바꾸지 않는다. 결과물은 새 파일로 만든다.",
+   "같은 말을 여러 번 했으면 깨끗한 테이크 하나만 남기고, 말끝은 자르지 않는다.",
+   "자막은 기획본이 아니라 실제로 말한 대로 쓴다.",
+   "자막은 화면 가운데 한 줄로 넣는다.",
+   "끝은 시청자 질문으로 맺는다(행사 브이로그는 필수 멘트).",
+   "흔들리거나 흐린 컷은 쓰지 않는다.",
+   "광고·협찬이면 상단에 \"유료광고 포함\"을 처음부터 끝까지 둔다.",
+   "영상을 통째로 보지 않고 자막 텍스트·시각·컨택트 시트로 확인한다."
+  ]
+ },
+ "accounts": {
+  "iyoring_review": {
+   "brand": {
+    "id": "iyoring_food_review",
+    "name": "리뷰하는 이요링 (@iyoring_review)",
+    "genre": "편의점·신상 먹방 리뷰 숏폼",
+    "language": "ko"
+   },
+   "priority": [
+    "이번 영상의 콘티",
+    "직접 완성한 최종본에서 잰 값",
+    "가장 최근 피드백",
+    "예전 정리본"
+   ],
+   "numbers": {
+    "output": {
+     "width": 1080,
+     "height": 1920,
+     "fps": 30
+    },
+    "speed": {
+     "value": 1.3,
+     "times": 1,
+     "where": "앱 최종 속도 또는 캡컷 중 한 곳",
+     "audio_method": "atempo, 좌우가 같은 녹음은 모노로 한 번"
+    },
+    "hook_seconds": [
+     3,
+     5
+    ],
+    "hook_shot_seconds": [
+     0.3,
+     0.7
+    ],
+    "gap_between_sentences": 0.01,
+    "gap_inside_sentence_max": 0.15,
+    "extend_if_clipped_seconds": [
+     0.2,
+     0.3
+    ],
+    "cross_section_seconds": [
+     0.4,
+     0.7
+    ],
+    "cross_section_default": 0.6,
+    "bite_shot_seconds": [
+     0.4,
+     2.0
+    ],
+    "bite_shot_average": 0.9,
+    "name_shot_seconds": [
+     1.0,
+     1.7
+    ],
+    "score_shot_seconds": [
+     0.4,
+     0.8
+    ],
+    "cut_median_seconds": {
+     "channel_61_videos": 1.0,
+     "latest_final": 0.6
+    },
+    "slow_tear_speed": 0.56,
+    "long_opening_speed": 2.0,
+    "av_sync_max_seconds": 0.033,
+    "cut_step_seconds": 0.01,
+    "loudness": {
+     "app_export_lufs": -14,
+     "peak_db": -1.5,
+     "finals_with_sfx_median_lufs": -8.9
+    },
+    "detail_shots_per_product_max": 3
+   },
+   "rules": [
+    {
+     "id": "clean_take",
+     "group": "sound",
+     "rule": "같은 말을 여러 번 했으면 끝까지 또렷하게 말한 테이크 하나만 남긴다. 더듬은 앞부분, 다시 시작한 말, 이어서 두 번 말한 단어는 뺀다.",
+     "example": "먼저, 먼저 / 이건 8점, 이건 8점 / 크런.. 크런키한 / 맛은 맛은",
+     "from": "11/23, 12/21"
+    },
+    {
+     "id": "not_a_repeat",
+     "group": "sound",
+     "rule": "받침에서 소리가 잠깐 끊긴 것은 중복이 아니다. 실제로 다시 시작한 말만 뺀다.",
+     "example": "나쁘/나쁘진",
+     "from": "12/21"
+    },
+    {
+     "id": "no_clipped_words",
+     "group": "sound",
+     "rule": "첫 음절과 말끝이 잘리면 안 된다. 말끝은 소리가 잦아드는 곳까지 살리고, 잘린 느낌이면 0.2~0.3초 늘린다.",
+     "example": "ㅈ차맛, 짠한데, 2개라는데",
+     "from": "11/23, 12/10"
+    },
+    {
+     "id": "no_fragments",
+     "group": "sound",
+     "rule": "혼자 떨어진 낱말이나 군말 조각은 컷으로 남기지 않는다.",
+     "example": "칸을 / 먼저 / 음, / 아,",
+     "from": "12/9"
+    },
+    {
+     "id": "tight_gaps",
+     "group": "sound",
+     "rule": "문장 사이 쉼은 0.01초. 문장 안 쉼은 그대로 두되 0.15초가 넘으면 0.15초로 줄인다.",
+     "from": "12/21"
+    },
+    {
+     "id": "always_talking",
+     "group": "sound",
+     "rule": "처음부터 끝까지 말이 이어진다. 말없이 먹거나 씹기만 하는 구간은 따로 두지 않고, 먹는 화면 위에 맛 평가 소리를 깐다.",
+     "from": "11/22, 12/23"
+    },
+    {
+     "id": "conti_is_skeleton",
+     "group": "sound",
+     "rule": "콘티 대사를 뼈대로 쓰고, 콘티에 없는 리액션과 즉석 멘트도 살린다. 콘티 첫 줄 후킹과 마지막 댓글 질문은 길이 때문에 빼지 않는다.",
+     "from": "11/23, 12/9"
+    },
+    {
+     "id": "keep_intro_talk",
+     "group": "sound",
+     "rule": "먹방만 넣지 않는다. 제품을 들고 하는 소개, 구성 설명, 제품끼리 비교하는 말도 남긴다.",
+     "example": "CU 소금우유도 캐러멜 칩이 들어갔는데, 크림브륄레랑 비교해보니까",
+     "from": "11/22"
+    },
+    {
+     "id": "reaction_needs_context",
+     "group": "sound",
+     "rule": "리액션만 덩그러니 두지 않는다. 무엇에 대한 반응인지 알 수 있게 바로 앞 대사를 붙인다.",
+     "example": "\"초코로 해볼게요\" → \"오 진짜네?\"",
+     "from": "12/10"
+    },
+    {
+     "id": "only_real_speech",
+     "group": "sound",
+     "rule": "실제로 말한 것만 쓴다. 말하지 않은 평가나 결론은 만들지 않는다. AI 목소리는 쓰지 않고, 비는 대사는 직접 녹음한다.",
+     "from": "11/22, 12/19"
+    },
+    {
+     "id": "face_when_talking",
+     "group": "picture",
+     "rule": "제품 이름, 리액션, 점수, 총평, 마지막 질문은 카메라를 보고 말하는 원래 장면 그대로 쓴다.",
+     "from": "11/23, 12/23"
+    },
+    {
+     "id": "cover_only_here",
+     "group": "picture",
+     "rule": "목소리 위에 다른 화면을 까는 곳은 셋뿐이다. 후킹(제품·단면 컷), 제품 설명 줄(같은 제품 디테일컷), 맛 평가(같은 제품의 단면·먹는 컷).",
+     "from": "11/23, 12/23"
+    },
+    {
+     "id": "cover_whole_line",
+     "group": "picture",
+     "rule": "설명 줄을 디테일컷으로 덮을 때는 줄 처음부터 끝까지 덮는다. 중간에 얼굴로 깜빡 돌아가지 않고, 컷은 말이 쉬는 곳에서 바꾼다.",
+     "from": "11/23"
+    },
+    {
+     "id": "same_product",
+     "group": "picture",
+     "rule": "말하는 제품과 화면의 제품은 항상 같다. 다른 제품의 대사나 화면을 섞지 않는다.",
+     "from": "11/22, 12/19"
+    },
+    {
+     "id": "no_duplicate_shot",
+     "group": "picture",
+     "rule": "똑같은 장면을 두 번 쓰지 않는다. 중복을 뺄 때 먹는 장면까지 지우지 않는다.",
+     "from": "11/23"
+    },
+    {
+     "id": "best_cut",
+     "group": "picture",
+     "rule": "흔들림이 적고 가장 예쁘게 나온 컷을 고른다. 기준은 직접 편집하신 완성본이다.",
+     "from": "11/23"
+    },
+    {
+     "id": "show_bite",
+     "group": "picture",
+     "rule": "베어 무는 순간이 꼭 보여야 한다. 입에 들어가기 직전 → 베어 물기 → 몇 번 씹기 → 바로 다음 한입. 이미 씹고 있는 장면만으로는 안 된다.",
+     "from": "12/10, 12/17"
+    },
+    {
+     "id": "show_cross_section",
+     "group": "picture",
+     "rule": "단면이 꼭 보여야 한다. 반으로 가른 제품은 두 쪽을 겹쳐 든 장면을 쓴다. 멈춘 화면 말고 살짝 움직이는 원래 장면으로.",
+     "from": "12/10, 12/22"
+    },
+    {
+     "id": "opening_depends",
+     "group": "picture",
+     "rule": "개봉 장면은 형식에 따라 다르다. 칸 뜯기형은 손으로 눌러 뜯고 꺼내는 순간을 반드시 넣고, 봉지 제품형은 뜯는 장면을 넣지 않는다.",
+     "from": "12/10, 12/22"
+    },
+    {
+     "id": "no_video_layers",
+     "group": "picture",
+     "rule": "영상을 레이어로 겹쳐 올리지 않는다(재생이 버벅인다). 필요하면 소리만 떼어 깐다.",
+     "from": "12/17"
+    },
+    {
+     "id": "mirror_selfie",
+     "group": "picture",
+     "rule": "셀카로 찍어 포장지 글씨가 거꾸로면 화면 전체를 좌우반전한다.",
+     "from": "12/23"
+    },
+    {
+     "id": "lip_sync",
+     "group": "picture",
+     "rule": "입모양과 소리는 한 프레임(0.033초) 안에서 맞춘다. 밀림은 뒤로 갈수록 커지니 마지막 컷까지 확인한다.",
+     "from": "12/23"
+    },
+    {
+     "id": "speed_once",
+     "group": "speed",
+     "rule": "배속은 완성본 전체에 1.3배 한 번만. 컷마다 걸지 않는다. 앱에서 1.3배로 내보냈으면 캡컷에서 또 걸지 않는다.",
+     "from": "12/22"
+    }
+   ],
+   "formats": {
+    "bag_products": {
+     "name": "봉지 제품 여러 개",
+     "app_type": "product_mukbang",
+     "examples": [
+      "귀멸의칼날 5종(최종본 55.9초)",
+      "붕어빵 3종"
+     ],
+     "seconds": [
+      45,
+      60
+     ],
+     "block_seconds": [
+      6,
+      12
+     ],
+     "block_note": "제품이 3개 이하면 하나에 최소 10초",
+     "order": [
+      "후킹 3~5초: 제품을 들어 보이는 컷과 단면 컷을 0.3~0.7초씩",
+      "제품 블록 × 개수",
+      "마무리: 1픽 → 댓글 질문 → 구독·팔로우 한마디"
+     ],
+     "block": [
+      "봉지를 들고 이름 말하기 (얼굴, 1~1.7초)",
+      "띠부씰·리액션 (얼굴, 있을 때만)",
+      "맛 평가 첫마디 아래 두 쪽 겹친 단면 0.4~0.7초",
+      "맛 평가 소리 아래 먹는 컷 0.4~2초씩, 촬영 순서대로",
+      "점수 (얼굴, 0.4~0.8초)"
+     ],
+     "opening_shot": "넣지 않는다",
+     "basis": "2026-12-23 직접 완성한 최종본"
+    },
+    "boxed_products": {
+     "name": "상자 제품 비교 (디테일컷 따로 촬영)",
+     "app_type": "product_mukbang",
+     "examples": [
+      "1123 가나 프리미엄 4종(62.6초)",
+      "1116 GS25 찹쌀떡 5종(69.3초)"
+     ],
+     "seconds": [
+      60,
+      70
+     ],
+     "block_seconds": [
+      8,
+      15
+     ],
+     "block_note": "제품마다 디테일컷 최대 3개: 상자 앞면 → 여는 장면 → 펼친 낱개",
+     "order": [
+      "후킹: 전체 라인업, 포장, 한입, 단면 컷",
+      "제품 블록 × 개수",
+      "마무리: 총평 → 1위 → 댓글 질문"
+     ],
+     "block": [
+      "상자를 들고 이름 말하기 (얼굴)",
+      "구성 설명 줄은 같은 제품 디테일컷으로 처음부터 끝까지 덮기",
+      "필링·속재료를 말할 때 단면 컷",
+      "맛 평가 (한입·단면 컷을 깔고, 반응이 좋은 표정은 얼굴)",
+      "N점 드릴게요 (얼굴)"
+     ],
+     "opening_shot": "상자를 여는 디테일컷은 쓴다",
+     "basis": "직접 편집한 1123·1116"
+    },
+    "numbered_boxes": {
+     "name": "칸 뜯기 (어드벤트 캘린더)",
+     "app_type": null,
+     "examples": [
+      "1210 퐁신당 12칸(59.1초)"
+     ],
+     "seconds": [
+      55,
+      62
+     ],
+     "block_seconds": [
+      4,
+      5
+     ],
+     "block_note": "12칸이어도 60초 안팎. 맛이 겹치는 칸은 더 짧게",
+     "order": [
+      "후킹 0~4초: 콘티 첫 줄 + \"1번부터 뜯어볼게요\"",
+      "칸 블록 × 개수",
+      "마무리: 리액션 한마디 → 댓글 질문"
+     ],
+     "block": [
+      "\"이번엔 N번\" (얼굴)",
+      "손으로 칸을 눌러 뜯고 꺼내기 (긴 동작은 2배속)",
+      "입으로 가져가 베어 무는 순간",
+      "단면",
+      "맛 한마디 1~2개"
+     ],
+     "opening_shot": "모든 칸에 반드시 넣는다",
+     "basis": "2026-12-10 피드백과 직접 완성한 1210"
+    }
+   },
+   "captions": {
+    "source": "실제 말한 그대로 (자동 자막 후 제품명·가격 검수)",
+    "font": {
+     "name": "셀럽 레이디",
+     "app": "CapCut",
+     "capcut_font_resource_id": "7538714659671559441",
+     "capcut_category": "즐겨찾기",
+     "fallback": "Noto Sans KR Black"
+    },
+    "size_capcut": 14,
+    "color": "#FFFFFF",
+    "stroke": {
+     "color": "#000000",
+     "capcut_style_stroke_width": 0.06,
+     "capcut_border_width": 0.08
+    },
+    "shadow": false,
+    "background": false,
+    "position": {
+     "anchor": "center",
+     "capcut_transform_y": 0.0,
+     "note": "화면 정가운데"
+    },
+    "alignment": "center",
+    "line_max_width_ratio": 0.82,
+    "line_spacing": 0.02,
+    "lines_per_caption": 1,
+    "eojeol_per_caption": [
+     1,
+     2
+    ],
+    "chars_per_caption": {
+     "typical": 7,
+     "max": 12
+    },
+    "caption_seconds": {
+     "median": 0.57,
+     "min": 0.3
+    },
+    "animation": "none",
+    "emphasis": {
+     "color": "#FF0000",
+     "use_for": [
+      "가격",
+      "가격 불만",
+      "의외의 사실 강조 단어"
+     ],
+     "examples": [
+      "심지어",
+      "가격도 비싸;",
+      "3,800원이에요.."
+     ],
+     "max_per_video": 3,
+     "default": "off",
+     "status": "확인 필요"
+    },
+    "punctuation_style": [
+     "물음표로 끝나는 훅(…거든요?, …일까요?)",
+     "말줄임 '..'은 아쉬움·당황",
+     "느낌표는 리액션"
+    ],
+    "timing": {
+     "start": "말이 시작할 때",
+     "recognizer_offset_seconds": 0.12,
+     "snap_to_cut_within_seconds": 0.15,
+     "no_blank_while_talking": true
+    },
+    "break_at_sentence_end": true,
+    "proper_nouns": "제품명·가격·숫자는 콘티와 맞춰 직접 고친다"
+   },
+   "zoom": {
+    "type": "컷 단위 고정 확대 (키프레임 없음)",
+    "normal_scale": 1.0,
+    "punch_in_scale": [
+     1.06,
+     1.23
+    ],
+    "hook_first_cut_max_scale": 1.44,
+    "use_on": [
+     "훅 0~8초 구간",
+     "가격·강조 대사",
+     "단면 클로즈업"
+    ],
+    "share_of_cuts": [
+     0.05,
+     0.27
+    ],
+    "base_scale_latest_final": 1.07
+   },
+   "audio": {
+    "voice": {
+     "original_volume": 1.0,
+     "boost_quiet_lines_to": 1.2
+    },
+    "hook_voiceover": {
+     "enabled": "only_if_marked",
+     "seconds": [
+      7,
+      10
+     ],
+     "method": "캡컷 음성 녹음으로 따로 녹음 (원본 소리 아님)",
+     "speed": [
+      1.2,
+      1.5
+     ],
+     "over": [
+      "패키지 들고 있는 컷",
+      "제품 라인업 컷"
+     ],
+     "trigger_words": [
+      "후 나레이션",
+      "후녹음"
+     ],
+     "speed_note": "캡컷에서 새로 녹음한 목소리에만 거는 배속. 영상 전체 1.3배와는 별개",
+     "note": "원본에 소리가 없으니 첫 부분은 라인업·상자·단면 컷으로 채워 두고 캡컷에서 녹음한다"
+    },
+    "bgm": {
+     "default": "none",
+     "seasonal": {
+      "enabled_for": [
+       "크리스마스",
+       "시즌 한정"
+      ],
+      "volume": 0.1,
+      "fade_out_seconds": 0.6,
+      "span": "처음부터 끝까지",
+      "replaces_sfx": true
+     }
+    },
+    "sfx": [
+     {
+      "name": "Variety Show Inspiration_01",
+      "when": "0초 오프닝",
+      "volume": [
+       0.5,
+       0.6
+      ],
+      "count": 1
+     },
+     {
+      "name": "卡通“滴”声",
+      "when": "훅 끝·첫 전환 (딩)",
+      "volume": 1.0,
+      "count": [
+       2,
+       3
+      ]
+     },
+     {
+      "name": "퐁당",
+      "when": "자막·컷이 바뀌는 박자",
+      "volume": 1.0,
+      "count": [
+       20,
+       27
+      ]
+     },
+     {
+      "name": "Drum pop scene switching(1171194)",
+      "when": "제품·칸이 바뀔 때",
+      "volume": 1.0,
+      "count": [
+       4,
+       5
+      ]
+     },
+     {
+      "name": "Finger snap mid with reverb 5(1401073)",
+      "when": "포인트 대사",
+      "volume": 1.0,
+      "count": [
+       5,
+       6
+      ]
+     },
+     {
+      "name": "Kakan! (Clap tree, Japanese style, with effects)",
+      "when": "점수·판정",
+      "volume": [
+       0.33,
+       0.45
+      ],
+      "count": [
+       2,
+       3
+      ]
+     },
+     {
+      "name": "Culin. It looks like a light bulb mark is on the head.",
+      "when": "깨달음·'아 이거구나'",
+      "volume": [
+       0.15,
+       0.3
+      ],
+      "count": 3
+     },
+     {
+      "name": "Money Chakin(1184192)",
+      "when": "가격 말할 때",
+      "volume": [
+       0.4,
+       0.7
+      ],
+      "count": 1
+     },
+     {
+      "name": "Mouse click sound",
+      "when": "고르기·선택",
+      "volume": 1.0,
+      "count": [
+       1,
+       2
+      ]
+     },
+     {
+      "name": "Cupeen, invention, idea_1(1291233)",
+      "when": "아이디어·발견",
+      "volume": 0.24,
+      "count": 1
+     },
+     {
+      "name": "Pot (water drop)",
+      "when": "작은 리액션",
+      "volume": [
+       0.43,
+       1.0
+      ],
+      "count": 1
+     }
+    ]
+   },
+   "color": {
+    "apply_to": "모든 컷 동일",
+    "capcut_adjust": {
+     "temperature": [
+      -0.2,
+      -0.1
+     ],
+     "tone": [
+      0.1,
+      0.2
+     ],
+     "smart_color_adjust": 0.3,
+     "brightness": [
+      -0.06,
+      0.1
+     ],
+     "contrast": 0.1,
+     "light_sensation": 0.1
+    }
+   },
+   "beauty": {
+    "apply_to": "얼굴 나오는 모든 컷",
+    "capcut_face": {
+     "부드럽게": [
+      0.4,
+      0.6
+     ],
+     "잡티 지우기": [
+      0.5,
+      0.7
+     ],
+     "밝은 눈": 0.3,
+     "고르게": 0.1,
+     "V라인": 0.14
+    }
+   },
+   "hook_and_ending": {
+    "hook_openers": [
+     "아니 …",
+     "요즘 …",
+     "…다는데/라는데"
+    ],
+    "hook_examples": [
+     "이거 구하려고 무려 일주일이 걸린 고오급 초콜릿?",
+     "아니 이거 보자마자 고디바 모찌 떠올랐거든요?",
+     "아니 하루에 하나씩 뜯는 마시멜로우라는데 저는 오늘 열두 칸 다 열어보겠습니다"
+    ],
+    "block_end": "N점 드릴게요",
+    "ending_examples": [
+     "여러분은 하루에 하나씩 뜯으실 거예요? 아니면 저처럼 한 번에 뜯으실 건가요? 댓글로 적어주세요!",
+     "뭐가 제일 맛있으셨어요? 댓글로 달아주세요"
+    ]
+   },
+   "workflow": [
+    {
+     "id": "conti",
+     "title": "콘티 받기",
+     "do": [
+      "편집 전에 콘티부터 확인한다: 소재 판단, 후킹(확정 1개), 녹음용 대본, 편집 구성표, 썸네일·제목.",
+      "목표 길이, 제품 순서·이름·가격, 광고 여부, \"후 나레이션\" 여부를 적는다.",
+      "콘티에 있는데 촬영하지 않은 장면은 [확보 필요]로 따로 알린다. 비슷한 장면으로 대신하지 않는다."
+     ]
+    },
+    {
+     "id": "shoot",
+     "title": "촬영할 때 챙길 장면",
+     "do": [
+      "제품마다: 들고 이름 말하기 → 단면(반으로 가르면 두 쪽 겹쳐 들기) → 베어 무는 순간 → 맛 한마디 → 점수.",
+      "상자 제품은 앞면, 여는 장면, 펼친 낱개를 따로 찍는다. 칸 뜯기는 칸마다 손으로 눌러 뜯는 순간을 찍는다.",
+      "핀마이크가 켜져 있는지 확인한다. 끝에는 1픽과 댓글 질문을 말해 둔다."
+     ]
+    },
+    {
+     "id": "sources",
+     "title": "원본 점검",
+     "do": [
+      "다른 영상의 원본이 섞였는지, 소리가 녹음됐는지 확인한다(무음은 약 -91dB).",
+      "작게 녹음된 소리는 자동 버튼으로 키운다. 포장지 글씨가 거꾸로면 좌우반전한다.",
+      "원본은 바꾸지 않는다. PC 파일은 복사하지 않고 바로 연결한다."
+     ]
+    },
+    {
+     "id": "auto",
+     "title": "앱에서 자동 편집",
+     "do": [
+      "영상 유형을 고르고, 영상 콘티 칸에 콘티를, 지침의 \"이번 영상 정보\"에 제품 이름·순서·가격을 넣는다.",
+      "자동 편집을 돌리고 필수 규칙과 하나씩 맞춰 본다.",
+      "고칠 곳은 전체를 다시 돌리지 말고 그 컷만 고친다."
+     ]
+    },
+    {
+     "id": "fix",
+     "title": "손으로 다듬기",
+     "do": [
+      "후킹 아래 화면, 한입 컷, 자막 이름을 고친다.",
+      "빈틈은 간격 채우기로 붙이고, 컷은 0.01초 단위로 맞춘다.",
+      "대사가 비면 앱의 녹음 버튼으로 직접 녹음한다."
+     ]
+    },
+    {
+     "id": "preview",
+     "title": "저화질 미리보기로 확인",
+     "do": [
+      "배포나 업로드 전에 저화질 미리보기를 먼저 본다.",
+      "수정은 \"0:17 앞 대사 추가\"처럼 시간으로 적으면 빠르다."
+     ]
+    },
+    {
+     "id": "export",
+     "title": "내보내기",
+     "do": [
+      "최종 속도 1.3배로 MP4와 SRT를 받는다. 구간마다 배속을 걸었다면 최종 속도는 1배로 둔다.",
+      "받은 파일을 끝까지 재생해 길이, 뒤쪽 입모양, 기계음을 확인한다."
+     ]
+    },
+    {
+     "id": "capcut",
+     "title": "캡컷 마무리",
+     "do": [
+      "이미 1.3배로 내보냈으면 배속은 건드리지 않는다.",
+      "자막 스타일 → 효과음 → 색보정·뷰티 → 줌 순서로 입힌다. 이전 프로젝트에서 조정값을 복사해 붙이면 빠르다."
+     ]
+    },
+    {
+     "id": "upload",
+     "title": "체크하고 정리",
+     "do": [
+      "업로드 전 체크리스트를 확인한다.",
+      "결과물은 원본 폴더 안 버전 폴더에 넣고, 예전 버전과 중복 파일은 정리한다."
+     ]
+    }
+   ],
+   "checklist": [
+    "콘티 첫 줄 후킹으로 시작하고 3~5초 안에 끝난다",
+    "제품 순서가 콘티와 같다",
+    "제품 이름, 점수, 총평은 얼굴이 보인다",
+    "제품마다 베어 무는 순간과 단면이 있다",
+    "칸 뜯기형이면 모든 칸에 뜯는 장면이 있고, 봉지 제품이면 뜯는 장면이 없다",
+    "다른 제품의 대사나 화면이 섞이지 않았다",
+    "똑같은 장면이 두 번 나오지 않는다",
+    "두 번 말한 말, 더듬은 말, 잘린 첫 음절과 말끝이 없다",
+    "말없이 먹기만 하는 구간이 없다",
+    "리액션 앞에 무엇에 대한 반응인지 알 수 있는 말이 있다",
+    "자막이 1~2어절이고 말과 같이 바뀐다",
+    "제품명과 가격 자막이 맞다",
+    "포장지 글씨가 똑바로 보인다",
+    "전체 1.3배속이 한 번만 걸렸다",
+    "마지막 컷까지 입모양이 맞고 기계음이 없다",
+    "효과음(시즌 영상은 BGM 10%)이 들어갔다",
+    "댓글 질문으로 끝난다(봉지 제품형은 구독·팔로우 한마디까지)",
+    "광고·협찬이면 상단에 \"유료광고 포함\"이 처음부터 끝까지 있다"
+   ],
+   "type2_basis": [
+    {
+     "item": "문장 사이 쉼",
+     "value": "0.01초",
+     "from": "귀멸의칼날 피드백(\"문장 끊을 때 0.01초\")"
+    },
+    {
+     "item": "문장 안 단어 사이 쉼",
+     "value": "그대로, 단 0.15초 이하",
+     "from": "레퍼런스 4편 실측(무음 중간값 0.02~0.03초), 1215 이삭"
+    },
+    {
+     "item": "후킹",
+     "value": "3~5초(최종본 3.9초), 컷당 0.3~0.7초",
+     "from": "귀멸의칼날 최종본 실측, 레퍼런스 4편 1.8~4.3초"
+    },
+    {
+     "item": "제품 하나",
+     "value": "6~12초, 제품 3개 이하면 최소 10초",
+     "from": "귀멸의칼날 최종본 6.3~12.2초, 붕어빵 v2 피드백"
+    },
+    {
+     "item": "두 쪽 겹친 단면",
+     "value": "맛 평가 첫마디 아래 약 0.6초, 움직이는 원래 장면",
+     "from": "귀멸의칼날 최종본 0.4~0.7초"
+    },
+    {
+     "item": "먹는 컷",
+     "value": "맛 평가 소리 아래, 컷당 0.4~2초(평균 0.9초), 촬영 순서대로",
+     "from": "귀멸의칼날 최종본 35컷 실측"
+    },
+    {
+     "item": "화면·소리 싱크",
+     "value": "0.033초(한 프레임) 안",
+     "from": "v4.8은 최대 0.52초 밀림 → 렌더 수정"
+    },
+    {
+     "item": "반갈 슬로우",
+     "value": "약 0.56×",
+     "from": "붕어빵 v3 편집"
+    },
+    {
+     "item": "배속",
+     "value": "완성본 전체 1.3×, 한 번만",
+     "from": "귀멸의칼날(\"1.3배로 해줘\", 1.4×는 빠름)"
+    },
+    {
+     "item": "배속 소리",
+     "value": "atempo, 좌우 같은 녹음은 모노로 한 번",
+     "from": "2026-12-22 A/B(Rubber Band는 기계음)"
+    },
+    {
+     "item": "자막",
+     "value": "1~2어절, 7글자 안팎(최대 12글자), 컷과 같은 프레임에 바뀜",
+     "from": "귀멸의칼날 최종본 자막 99개 실측"
+    },
+    {
+     "item": "자막 시작",
+     "value": "인식 시각 + 0.12초, 0.15초 안에 컷이 있으면 컷에 붙임",
+     "from": "같은 실측(오차 0.14초 → 0.05초)"
+    },
+    {
+     "item": "최종 소리",
+     "value": "−14 LUFS, 최고점 −1.5dB",
+     "from": "2026-12-19 음질 개선"
+    },
+    {
+     "item": "컷 단위",
+     "value": "0.01초",
+     "from": "2026-12-19 요청"
+    }
+   ]
+  },
+  "iyo_archive": {
+   "note": "edit_rules는 영화리뷰_편집규칙.json v2.0과 똑같다. 도구/*.py가 읽는 키 이름이라 바꾸지 않는다. 도구와 examples는 GitHub iyo.archive에 있다.",
+   "edit_rules": {
+    "meta": {
+     "account": "이요저장소",
+     "type": "movie_review",
+     "version": "2.0",
+     "updated": "2026-12-24",
+     "this_file": "값(숫자·폰트·볼륨·레이아웃)만 모아둔 곳. 순서·이유·요청 기록은 영화리뷰_워크플로우.md. 도구/*.py가 이 파일을 직접 읽으므로 키 이름을 바꾸지 말 것",
+     "based_on": [
+      "1206 릴로&스티치 (기준)",
+      "1128 주토피아 (자료 칸 레이아웃 레퍼런스)",
+      "1121 라라랜드 (효과음 레퍼런스)",
+      "1214 뒤바뀐 친구들의 신비한 모험 (자막·자료 소리·컷 밀도)",
+      "1218 짱구는 못말려 나의 요괴 바캉스 (원본 컷편집·그래픽·분리본·커버)",
+      "1224 구미호뎐: 연의 시작 (자료 소리 상대 크기·무음 정리·타이코·커버 폰트)"
+     ],
+     "source_of_values": "CapCut 프로젝트 draft_content.json(1206 (1), 1121) 값 + 실제 렌더 프레임·음량 실측"
+    },
+    "output": {
+     "capcut_project": {
+      "width": 1080,
+      "height": 1920,
+      "fps": 30
+     },
+     "export": {
+      "width": 2160,
+      "height": 3840,
+      "fps": 30
+     },
+     "video_codec": "libx264",
+     "crf": 18,
+     "preset": "medium",
+     "pix_fmt": "yuv420p",
+     "audio_codec": "aac",
+     "audio_rate": 48000,
+     "duration_target_sec": [
+      60,
+      66
+     ],
+     "file_naming": {
+      "raw": "YYYYMMDD_hhmmss.mp4 (촬영 원본)",
+      "claude_cut": "MMDD 컷편집.mp4 + MMDD 컷편집_큐시트.md (Claude가 원본을 컷편집한 경우)",
+      "user_export": "MMDD 컷편집.mp4 / MMDD (1).mp4 (본인이 CapCut에서 다듬어 4K로 내보낸 것)",
+      "with_broll": "MMDD_자료삽입.mp4",
+      "with_broll_and_sfx": "MMDD_자료삽입_효과음.mp4",
+      "separated": "MMDD_분리본/ (deliverables.separated 참고)",
+      "cover": "MMDD-Cover.jpg, 다른 표정 MMDD-Cover_다른표정.jpg",
+      "broll_folder": "자료_MMDD/ + 자료목록.md",
+      "sfx_folder": "효과음_MMDD/",
+      "web_images": "web/ (포스터·스틸)",
+      "job_files": "cuts_MMDD.json, subs_MMDD.json, sfx_MMDD.json, gfx_MMDD.json, cover_MMDD.json (작품 폴더)"
+     },
+     "render_location": "로컬 디스크(임시 폴더)에 렌더 → 끝난 뒤 구글 드라이브 폴더로 복사·md5 확인. 드라이브 폴더에 직접 쓰지 않음"
+    },
+    "planning": {
+     "input": "본인이 쓴 기획본(대본·팩트체크·훅 후보). 1인 제작, 1.3배속 기준 약 60~65초(공백 포함 약 720~775자)",
+     "storyboard": "요청하면 '스토리보드_MMDD.md'를 먼저 짜서 컨펌받고 제작 (배속·길이·자막·그래픽·효과음 제안 + 녹음본과 기획본이 다른 곳 + 버리는 NG 테이크)",
+     "captions_follow_recording": "자막은 기획본이 아니라 실제 녹음한 말 기준",
+     "fact_check": "수치·날짜는 공식 출처로 확인 후 통일 (예: 넷플릭스 91일 집계)"
+    },
+    "cut_edit": {
+     "who": "기본은 본인(CapCut). 요청하면 Claude가 원본에서 '컷편집만' 먼저 해서 넘기고, 본인이 다시 다듬어서 돌려줌",
+     "speed": "1.0배속 그대로 자름. 배속은 본인이 CapCut에서 (Claude는 atempo·speed 금지 — 12/14 기계음·깨짐)",
+     "analysis": "0.01초(10ms) 단위 말소리 덩어리 분석 + whisper 단어 시간. whisper 단어 시간만으로는 짧은 쉼이 안 보임",
+     "remove": [
+      "NG 테이크·잘못 읽은 테이크 (같은 문장은 마지막으로 깨끗한 테이크 사용)",
+      "중복 (같은 말 두 번)",
+      "버벅임 (예: '뚜- 뚝')",
+      "조각 앞뒤 숨소리·중얼거림"
+     ],
+     "gap_between_pieces_sec": 0.09,
+     "max_silence_sec": 0.14,
+     "keep_word_endings": "말끝이 잘리지 않게 (1218 '확실한 무기가' 끝까지 들려야 함). 한 테이크가 끝이 잘렸으면 다른 테이크와 이어붙여 완성",
+     "edit_requests": "문구 수정 요청(예: '되찾기 위해'→'되찾으려고')은 원본에 그 말을 한 테이크가 있으면 그걸로 교체, 없으면 본인에게 재녹음 요청",
+     "cue_sheet": "MMDD 컷편집_큐시트.md: 조각 번호 | 컷편집 시간 | 원본 구간 | 대사",
+     "user_cut_cleanup": "본인 컷편집본에도 구절 사이 0.1초 넘는 무음·끌리는 소리가 있으면 정리. 영상은 프레임 경계, 소리는 샘플 단위로 자르고 4ms 페이드. 뒤의 자막·자료·그래픽·효과음 시간을 전부 그만큼 당김 (1224)"
+    },
+    "talking_head": {
+     "framing": "정면 상반신, 얼굴이 화면 위쪽 절반, 방 배경 유지",
+     "speed": {
+      "planned": "기획본 1.3배속 기준 (1206은 1.2, 일부 1.4)",
+      "who": "본인이 CapCut에서"
+     },
+     "capcut_effects": [
+      "잡티 지우기",
+      "부드럽게",
+      "메이크업",
+      "체형",
+      "색온도",
+      "톤"
+     ],
+     "optional_effects": [
+      "밝은 눈",
+      "밝기",
+      "대비",
+      "선명도"
+     ],
+     "voice_level_note": "1206: 목소리 최대치 거의 0dBFS·평균 약 -11dB. 1224처럼 노이즈 제거·보정하면 -8 LUFS 정도로 커짐 → 자료 소리는 고정 dB가 아니라 목소리 기준으로"
+    },
+    "subtitles": {
+     "made_in": "본인 CapCut 번인이 기본. 자막 없이 맡기면 Claude가 when_claude_makes 값으로 똑같이 만듦",
+     "font": "CapCut 기본 시스템 폰트 (SystemFont/en.ttf, 한글은 기본 대체 글꼴)",
+     "size": 12,
+     "color": "#FFFFFF",
+     "outline": {
+      "border_width": 0.08,
+      "color": "없음(기본)"
+     },
+     "shadow": {
+      "color": "#000000",
+      "distance": 0,
+      "diffuse": 0.033,
+      "note": "번진 그림자처럼 얇게 깔림"
+     },
+     "background": "없음",
+     "position": {
+      "capcut_x": 0,
+      "capcut_y": 0,
+      "pixel_center_y_4k": 1920,
+      "note": "화면 정중앙"
+     },
+     "alignment": "가운데",
+     "line_max_width": 0.82,
+     "lines": 1,
+     "chars_per_caption": {
+      "typical": [
+       4,
+       12
+      ],
+      "max": 14
+     },
+     "avg_caption_duration_sec": 0.67,
+     "split_rule": "말하는 구절 단위로 한 줄씩 (예: '릴로와 스티치가' / '9.11 테러 때문에' / '마지막 추격전이')",
+     "animation_in": "확대",
+     "when_claude_makes": {
+      "note": "Claude가 자막을 만들 때(본인이 CapCut에서 안 넣은 경우). 본인 CapCut 자막과 똑같이 보여야 함. Pretendard+검정 외곽선은 '원래 스타일 아님'으로 반려됨(12/14)",
+      "font_file": "%LOCALAPPDATA%/CapCut/Apps/<버전>/Resources/Font/SystemFont/ko.ttf",
+      "font_name": "Source Han Sans KR Medium",
+      "ass_playres": [
+       1080,
+       1920
+      ],
+      "ass_fontsize": 112,
+      "size_check": "1206 자막 '기종은 보잉 747이고' 폭 = 화면폭(1080 기준) 655px",
+      "pos": {
+       "align": 5,
+       "x": 540,
+       "y": 960
+      },
+      "color": "&H00FFFFFF",
+      "shadow": {
+       "note": "CapCut '번진 그림자'를 두 겹으로 흉내냄. 1206 자막 가장자리 밝기 곡선(가장자리 바로 바깥이 거의 검정, 40px(4K)까지 서서히 밝아짐)에 맞춘 값. 얇은 외곽선만 쓴 버전은 '자막이 안 똑같다'로 반려(12/14)",
+       "layer1_shadow": {
+        "color": "&H000000",
+        "bord": 7,
+        "blur": 14,
+        "alpha": "&H58&"
+       },
+       "layer2_text": {
+        "bord": 2,
+        "blur": 2,
+        "outline_color": "&H000000",
+        "outline_alpha": "&H8C&"
+       },
+       "check": "cmp: 1206 프레임과 같은 크기로 잘라 가장자리 밝기 곡선 비교"
+      },
+      "animation_in": {
+       "name": "확대",
+       "from_scale": 70,
+       "from_alpha": "&H9F&",
+       "dur_ms": 230,
+       "accel": 0.6,
+       "ass": "\\bord2\\blur2\\fscx70\\fscy70\\1a&H9F&\\3a&HD0&\\t(0,230,0.6,\\fscx100\\fscy100\\1a&H00&\\3a&H8C&)",
+       "measured_from": "1206 (1).mp4 프레임 분석: 약 70% 크기·반투명으로 시작해 7프레임 동안 100%로 커짐",
+       "ass_shadow": "\\1c&H000000&\\3c&H000000&\\bord7\\blur14\\fscx70\\fscy70\\alpha&HE8&\\t(0,230,0.6,\\fscx100\\fscy100\\alpha&H58&)"
+      },
+      "timing": "whisper 단어 시작 시간에 구절 시작을 맞추고, 다음 구절 시작까지 유지",
+      "title_rule": "작품 제목은 《》 없이 한 줄로 한 자막에 전부 (예: 뒤바뀐 친구들의 신비한 모험). 제목 뒤 '입니다' 같은 꼬리는 따로 띄우지 않음",
+      "no_popup_tags": "인물 이름표(말풍선처럼 튀어나오는 태그) 넣지 않음 — '촌스러워'(12/14)"
+     }
+    },
+    "broll": {
+     "layout": {
+      "width_px_4k": 2160,
+      "height_px_4k": 1215,
+      "aspect": "16:9",
+      "capcut_y": -720,
+      "capcut_transform_y": -0.375,
+      "pixel_center_y_4k": 2640,
+      "pixel_top_y_4k": 2033,
+      "fit": "가로에 맞추고 넘치는 부분 가운데 크롭",
+      "note": "자막 바로 밑에 붙음. 자막을 가리지 않음.",
+      "slot_px_4k": "2160×1214~1215, 위 y 2033 (CapCut Y -720). 자막 바로 밑"
+     },
+     "audio": {
+      "mode": "under_voice",
+      "lu_below_voice": 13.5,
+      "gain_db": -4,
+      "fade_sec": 0.015,
+      "note": "자료 영상(예고편) 소리를 목소리 밑에 깐다. overlay.py가 목소리·자료 소리 크기(LUFS)를 재서 '목소리보다 13.5 LU 작게' gain을 자동 계산 (1224 실제 -3.9dB). gain_db는 측정 실패할 때만 쓰는 예비값. 정지화면 구간은 같은 시점 예고편 소리. 끄려면 컷 JSON에 \"broll_audio\": \"mute\"",
+      "history": "12/07 끔 → 12/14 -13dB 고정 → 12/24 목소리보다 13.5 LU 작게"
+     },
+     "cut_rule": {
+      "unit": "대사 한 문장 = 자료 컷 하나, 긴 문장은 2~3컷",
+      "boundaries": "whisper 단어 타임스탬프 기준 문장 시작~끝, 빈틈 없이 연속",
+      "density_reference": "64초에 18컷 (평균 약 3.6초)",
+      "cover_whole_video": true,
+      "min_cut_sec": 1.2,
+      "merge_rule": "1.2초보다 짧은 컷은 앞 컷을 이어서 재생(그래픽만 바뀌는 구간도 컷 안 바꿈). 52컷/66초는 '갑자기 여러 개 바뀐다'로 반려, 29컷/66초는 통과",
+      "no_repeat_freeze": "같은 장면의 정지화면으로 바로 넘어가지 않기(엔딩 1:04 반려). 엔딩은 이어지는 장면 → 타이틀 로고로",
+      "check_source_span": "쓸 구간(src ~ src+길이) 안에 예고편 개봉일 카드·넷플릭스 로고·검은 화면·다른 장면 꼬리가 없는지 0.5초 시트로 확인",
+      "crop_options": "컷마다 crop_top(워터마크·자막바 제거 비율), still(정지화면 천천히 확대), letterbox:false(검은 줄 크롭 끔)"
+     },
+     "source_priority": [
+      "원래판 vs 개봉판 나란히 비교 영상",
+      "원본 장면 (가능하면 1080p)",
+      "해설 영상의 비교 카드(Vox 등)",
+      "포스터·스틸 이미지"
+     ],
+     "collection": {
+      "tool": "yt-dlp (ytsearch로 후보 찾기)",
+      "reencode": "H.264 + AAC 48kHz 스테레오 (AV1/VP9 금지: 소리가 안 나는 문제)",
+      "quiet_source_fix": "원본 소리가 거의 없으면 볼륨 올림",
+      "naming": "NN_내용설명.mp4",
+      "index_file": "자료목록.md (대본 구간 | 파일 | 비고)",
+      "check": "타임스탬프 찍은 컨택트 시트로 쓸 구간 선택"
+     },
+     "cleanup": {
+      "watermark_crop_top_ratio": 0.12,
+      "note": "Bandicam 등 녹화 로고는 위 12% 크롭해야 완전히 제거됨 (7%는 잔상 남음)"
+     },
+     "letterbox": {
+      "crop": true,
+      "method": "ffmpeg cropdetect(limit=24, round=2)를 자료 파일마다 여러 지점에서 실행 → 위아래 검은 줄 잘라낸 뒤 16:9 칸을 꽉 채움",
+      "examples_1214": {
+       "스왑드 예고편": "1920x1032+24",
+       "더 립(시네마스코프)": "1920x800+140",
+       "정점": "1920x868+106"
+      }
+     },
+     "stills": "정지화면은 천천히 확대(100→106%). overlay.py 컷에 \"still\": true",
+     "stills_zoom": 0.06
+    },
+    "graphics": {
+     "what": "자료 칸 위에 겹치는 설명 카드·배지 (작품 카드, 날짜·순위 배지, 나란히 비교 라벨 등)",
+     "size": "2160×1214 투명 PNG, 자료 칸(4K y 2033)에 그대로 겹침",
+     "font": "Pretendard Black / Bold / SemiBold",
+     "examples": {
+      "1218": [
+       "split_labels (어벤져스·듄 나란히 라벨)",
+       "badge_boxoffice",
+       "badge_japan",
+       "card_otona / card_robot (어른제국·로봇아빠)",
+       "badge_retake"
+      ],
+      "1224": [
+       "card_gumiho (구미호뎐 / tvN 드라마 · 2020)",
+       "badge_goryeo (1000년 전 고려시대)",
+       "card_1938",
+       "badge_release (12월 28일 4부작 전편 공개)"
+      ]
+     },
+     "timing": "그 말이 나오는 구절 시작~끝. gfx_MMDD.json: png | start | end | what",
+     "no_popup_tags": "인물 이름표처럼 튀어나오는 말풍선은 금지 (1214 '촌스러워')"
+    },
+    "sfx": {
+     "count_per_60s": [
+      12,
+      15
+     ],
+     "align": "효과음의 peak가 핵심 단어 시작에 오도록 시작 시간을 당김",
+     "level": {
+      "rule": "목소리 최대치보다 약 10dB 낮게",
+      "peak_dbfs_targets": {
+       "impact_or_dark": -9,
+       "scratch": -9,
+       "glass": -10,
+       "whoosh_or_flyby": -11,
+       "jet_long": -15,
+       "ui_ding": -9,
+       "pop": -7,
+       "splat": -7,
+       "sparkle": -11,
+       "sneaky_music": -14,
+       "taiko": -9
+      }
+     },
+     "fade": {
+      "in_sec": 0.02,
+      "out_sec_max": 0.3
+     },
+     "trim": "필요한 부분만 잘라 쓰기 (긴 효과음은 1~3초)",
+     "final_limiter": 0.97,
+     "emotion_map": {
+      "충격·훅": "묵직한 임팩트 / 시네마틱 히트",
+      "반전·잠깐만": "레코드 스크래치",
+      "신남·속도감": "우주선·제트기 휙 지나가는 소리",
+      "놀람·사고": "유리 깨짐, 충돌음",
+      "슬픔·무거운 사실": "낮은 피아노 한 음",
+      "아이디어·해결": "띵 (트라이앵글/알림음)",
+      "좋은 일·등장": "반짝이는 파워업 소리",
+      "비교·전환": "짧은 휙",
+      "깨알 포인트·당황": "뽁 (귀여운 팝)",
+      "웃김·실수": "철퍽 (카툰 스플랫)",
+      "몰래·숨기": "살금살금 피치카토",
+      "질문·마무리": "가벼운 띵 또는 마우스 딸깍 (댓글 유도 '알려주세요'에 딸깍 — 1214)",
+      "날짜 공개·시대 소개 (동양 판타지)": "타이코(일본 북) 한 방 — 반짝 소리는 '밤티'로 반려(1224)"
+     },
+     "sources": {
+      "primary": "Higgsfield 연결 → Epidemic Sound (search_sound_effects → download_sound_effect). 영상마다 새로 다운로드",
+      "alternative_capcut_library": [
+       "퐁당",
+       "卡通滴声(띵)",
+       "손가락 튕기기",
+       "Winking Beep Beep",
+       "Mouse click",
+       "Kakan! 박수",
+       "Cupeen 아이디어",
+       "휙",
+       "Poyo 점프",
+       "의문의 '아?'",
+       "Variety Show Inspiration"
+      ],
+      "capcut_volume_reference": [
+       0.24,
+       0.33,
+       0.59,
+       1.0
+      ]
+     },
+     "examples": "examples/1206_릴로앤스티치/sfx_1206.json(14개), examples/1218_짱구/sfx_1218.json, examples/1224_구미호뎐/sfx_1224.json",
+     "choosing": "바꿔달라는 효과음은 후보 3~5개를 미리듣기 영상으로 만들어 고르게 함 (4초_효과음_후보/)"
+    },
+    "cover": {
+     "made_in": "본인이 CapCut 커버로 만들거나, Claude가 도구/cover.py로 만듦 (1224부터)",
+     "text": "훅 질문 한 줄 (예: 비행기를 훔친 스티치? / 4년 만에 나오는 한국 애니?)",
+     "text_color": "#FFFFFF",
+     "keyword_color": "노란색 #FFDE00 (핵심 단어만)",
+     "text_rgb": [
+      255,
+      255,
+      255
+     ],
+     "keyword_rgb": [
+      255,
+      222,
+      0
+     ],
+     "font": "카페24 아네모네 (영문 이름 Cafe24 Ohsquare Bold). 12/24 레퍼런스(릴로&스티치 커버) 글씨와 겹침 85%, 가로세로 비율 같음 → 이 폰트로 확정. 카페24 단정해는 겹침 47%로 다름 → 쓰지 않음",
+     "font_names": [
+      "카페24 아네모네",
+      "Cafe24 Ohsquare",
+      "Cafe24Ohsquare"
+     ],
+     "font_file": "CapCut 캐시 %LOCALAPPDATA%\\CapCut\\User Data\\Cache\\effect\\*\\*\\font.ttf 중 이름이 Cafe24 Ohsquare인 파일 (cover.py가 자동으로 찾음)",
+     "outline": "외곽선 대신 짙은 검정 그림자 (레퍼런스처럼)",
+     "position": "자막 위치(화면 중앙), 자료 칸 바로 위",
+     "layout": {
+      "text_center_ratio": 0.497,
+      "glyph_h_4k_max": 177,
+      "max_width_ratio": 0.93,
+      "poster_top_4k": 2033,
+      "note": "레퍼런스(1125×2000) 실측: 글씨 세로 중심 994/2000, 글자 높이 92px, 줄 폭 80%. 문구가 길면 폭 93%에 맞춰 조금 작아짐"
+     },
+     "shadow_layers_4k": [
+      {
+       "grow": 19,
+       "blur": 28,
+       "dx": 8,
+       "dy": 12,
+       "opacity": 1.0
+      },
+      {
+       "grow": 11,
+       "blur": 10,
+       "dx": 6,
+       "dy": 8,
+       "opacity": 1.0
+      },
+      {
+       "grow": 5,
+       "blur": 3,
+       "dx": 3,
+       "dy": 4,
+       "opacity": 1.0
+      }
+     ],
+     "face": "영상 0.5초 시트에서 후보를 고르고 0.1초 단위로 확정: 눈 크게 뜬 놀란 표정, '오' 입 모양. 눈 감은·말하는 중 찡그린 프레임 제외. 메인 1장 + 다른 표정 1장",
+     "below": "자료 칸 자리(4K y 2033부터)에 포스터를 가로 꽉. 제목·로고·일본어 글씨는 빼고 인물 위주로 크롭 (크롭 위 가장자리에 로고 끝이 걸리지 않는지 확대해서 확인). 세로로 길면 아래로 넘쳐도 됨 — 16:9로 자르지 않기(1224 '너무 잘랐어')",
+     "file": "MMDD-Cover.jpg (2160×3840), 다른 표정 버전 MMDD-Cover_다른표정.jpg",
+     "examples": {
+      "1206": "비행기를 훔친 스티치? (레퍼런스, CapCut)",
+      "1224": "4년 만에 나오는 / 한국 애니?",
+      "1218": "극장가 1위 먹은 / 짱구 영화?"
+     }
+    },
+    "deliverables": {
+     "final": [
+      "MMDD_자료삽입.mp4 (자막+자료+그래픽, 효과음 없음)",
+      "MMDD_자료삽입_효과음.mp4 (완성본)"
+     ],
+     "separated": {
+      "folder": "MMDD_분리본/ — CapCut에서 따로 다룰 수 있게 트랙별로",
+      "files": [
+       "2_자막_MMDD.srt / 2_자막_MMDD_스타일포함.ass / 2_자막_MMDD_투명배경.mov (ProRes 4444 알파)",
+       "2_자막폰트_CapCut기본(SourceHanSansKR-Medium).ttf",
+       "3_자료영상_트랙_그래픽없음.mp4 / 3_자료영상_트랙_그래픽포함.mp4 (2160×1214, 0초에 놓고 y 2033)",
+       "3_자료영상_소리만.wav",
+       "3_자료영상_큐시트.md",
+       "3_그래픽_PNG_4K/ + 3_그래픽_큐시트.md",
+       "4_효과음_트랙_전체.wav (0초에 놓으면 제자리) + 4_효과음_개별/ + 4_효과음_큐시트.md",
+       "썸네일폰트_카페24아네모네.ttf, 썸네일_포스터크롭.png (커버를 직접 고칠 때)"
+      ],
+      "rule": "시간을 바꾸면(무음 정리 등) 큐시트·트랙 전부 새 시간으로 다시 만들고 큐시트 맨 위에 기준(예: '무음 정리본, 전체 66.30초')을 적음"
+     },
+     "copy": "로컬 임시 폴더에 렌더 → 작품 폴더(D: 구글 드라이브)로 복사 → md5 비교"
+    },
+    "revision_loop": {
+     "trigger": "자막 오타 등 수정 → 같은 파일명으로 다시 내보내기",
+     "timing_check": "이전 음성과 0.1초 단위 상관 비교, shift 0이면 컷·효과음 위치 재사용",
+     "if_shifted": "whisper부터 다시"
+    },
+    "qa": [
+     "결과물 0.5초 간격 컨택트 시트로 전 구간 확인 (영상 전체 시청 X)",
+     "자료 컷 검은 줄·워터마크·다른 장면 꼬리·개봉일 카드 없는지 (예고편 자체의 검은 화면은 큐시트에 메모)",
+     "자료 컷·그래픽이 자막을 가리지 않는지, 빈 구간 없이 이어지는지",
+     "구절 사이 0.1초 넘는 무음 없는지 (10ms 단위 에너지)",
+     "ebur128/volumedetect로 목소리·자료 소리·효과음 크기 확인 (자료 = 목소리 -13.5 LU)",
+     "무음 정리·컷편집 후 whisper로 다시 받아써서 말이 안 잘렸는지",
+     "ffmpeg -f null 디코드로 깨진 프레임 확인",
+     "완성본을 작품 폴더에 복사한 뒤 md5 비교"
+    ],
+    "feedback_log": [
+     {
+      "date": "2026-12-07",
+      "video": "1206",
+      "feedback": "받은 자료 영상 소리가 하나도 안 들림",
+      "rule": "broll.collection.reencode (H.264/AAC 48k)"
+     },
+     {
+      "date": "2026-12-07",
+      "video": "1206",
+      "feedback": "주토피아처럼 자막 밑에 크기 맞춰서 Y -720",
+      "rule": "broll.layout"
+     },
+     {
+      "date": "2026-12-07",
+      "video": "1206",
+      "feedback": "각 구간별로 어울리는 영상 커트",
+      "rule": "broll.cut_rule"
+     },
+     {
+      "date": "2026-12-07",
+      "video": "1206",
+      "feedback": "자료 영상 소리 섞지 않음 (keep as is)",
+      "rule": "broll.audio = mute",
+      "status": "12/14·12/24에 대체됨"
+     },
+     {
+      "date": "2026-12-08",
+      "video": "1206",
+      "feedback": "감정별 효과음 (놀람·좋은 일·슬픔·당황)",
+      "rule": "sfx.emotion_map, sfx.level"
+     },
+     {
+      "date": "2026-12-08",
+      "video": "1206",
+      "feedback": "오타 수정 2회 → 자료·효과음 다시",
+      "rule": "revision_loop"
+     },
+     {
+      "date": "2026-12-08",
+      "video": "1206",
+      "feedback": "(점검 중) Bandicam 워터마크 잔상",
+      "rule": "broll.cleanup (위 12% 크롭)"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1212",
+      "feedback": "기획본 보고 스토리보드부터 짜서 컨펌 후 제작",
+      "rule": "planning.storyboard"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1212",
+      "feedback": "1.4배속 결과물 '별론데' → 클린본·자막·사진·효과음 분리 저장",
+      "rule": "deliverables.separated"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "Claude 1.4배속에서 기계음·깨짐 → 본인이 컷편집 다시 함",
+      "rule": "cut_edit.speed (Claude는 배속 안 함)"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "원본(예고편) 소리가 아예 안 들림",
+      "rule": "broll.audio -13dB",
+      "status": "12/24에 13.5 LU 상대값으로 대체됨"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "자막이 원래 쓰던 스타일이 아님 / 1206과 그림자가 다름",
+      "rule": "subtitles.when_claude_makes (ko.ttf 112, 확대 애니메이션, 두 겹 그림자)"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "35초 갑자기 여러 개 바뀜 / 1:04~1:05 어색",
+      "rule": "broll.cut_rule.min_cut_sec, merge_rule, no_repeat_freeze"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "자료 영상 위아래 검정 줄",
+      "rule": "broll.letterbox"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "제목 전부 보여주기·《》 빼고 한 줄·'입니다' 따로 안 띄움",
+      "rule": "subtitles.when_claude_makes.title_rule"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "올리·아이비 이름표 모션 촌스러움",
+      "rule": "subtitles.when_claude_makes.no_popup_tags, graphics.no_popup_tags"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "1:05 댓글 유도 효과음 → 마우스 딸깍",
+      "rule": "sfx.emotion_map 질문·마무리"
+     },
+     {
+      "date": "2026-12-14",
+      "video": "1214",
+      "feedback": "(점검 중) 드라이브 폴더에 직접 렌더하면 디코드 오류",
+      "rule": "output.render_location"
+     },
+     {
+      "date": "2026-12-18",
+      "video": "1218",
+      "feedback": "원본 보고 우선 컷편집만",
+      "rule": "cut_edit"
+     },
+     {
+      "date": "2026-12-18",
+      "video": "1218",
+      "feedback": "'되찾기 위해'→'되찾으려고', '확실한 무기가' 다 들려야 함. 무음·버벅임은 본인이 다시",
+      "rule": "cut_edit.keep_word_endings, edit_requests"
+     },
+     {
+      "date": "2026-12-23",
+      "video": "1224",
+      "feedback": "0.01초 간격으로 분석한 거 맞아? 버벅임·중복·무음 많음",
+      "rule": "cut_edit.analysis, remove, gap_between_pieces_sec"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1224",
+      "feedback": "작품 영상 소리가 잘 안 들림 (보정으로 목소리 -8 LUFS)",
+      "rule": "broll.audio.lu_below_voice 13.5"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1224",
+      "feedback": "4초·21초 반짝 효과음 밤티 → 후보 중 타이코",
+      "rule": "sfx.emotion_map 날짜 공개·시대 소개, sfx.choosing"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1224",
+      "feedback": "9초·59초 구절 사이 무음 정리, 다음 멘트 자연스럽게",
+      "rule": "cut_edit.user_cut_cleanup"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1224",
+      "feedback": "썸네일 폰트 다름(단정해) → 아네모네가 제일 비슷 (실측 85%)",
+      "rule": "cover.font"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1224",
+      "feedback": "썸네일 포스터 이렇게 잘라서 / 너무 잘랐어, 밑으로 넘쳐도 됨",
+      "rule": "cover.below"
+     },
+     {
+      "date": "2026-12-24",
+      "video": "1218",
+      "feedback": "베스트 표정으로 짱구 썸네일 (극장가 1위 먹은 / 짱구 영화?)",
+      "rule": "cover.face, cover.examples"
+     }
+    ]
+   }
+  },
+  "higgsfield_ugc": {
+   "note": "시스템 폰트 12, 테두리 없음, 1배속, 자막은 아래쪽(y -0.22), 제목은 그란디아 폰트."
+  }
+ },
+ "video_types": [
+  {
+   "number": 1,
+   "style": "oneshot",
+   "name": "원테이크 먹방 리뷰",
+   "target_seconds": [
+    45,
+    60
+   ],
+   "summary": "촬영 순서를 그대로 두고 준비, 말실수, 반복, 긴 무음만 줄인다.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     45,
+     60
+    ],
+    "hook": "speech",
+    "narration": false,
+    "max_silent_visual": 5.0,
+    "max_shot": null,
+    "frame": "auto",
+    "order": [
+     "intro",
+     "opening",
+     "eating",
+     "taste",
+     "conclusion"
+    ],
+    "note": "촬영 순서를 유지하고 준비·말실수·반복·긴 무음만 줄입니다."
+   },
+   "guideline_prompt": "업로드한 원테이크 먹방 리뷰 영상에서 중요한 부분을 골라 세로 9:16 숏폼으로 편집해줘.\n\n목표 길이는 45~60초로 하되, 먹은 직후 반응이나 문장 끝을 자르면서 억지로 길이를 맞추지 마.\n\n이 영상은 한 번에 이어서 찍은 영상이야. 장면 순서는 촬영한 순서를 그대로 유지하고, 그 안에서 필요 없는 구간만 잘라내줘.\n\n남길 장면:\n- 첫 장면: 가장 강한 반응이나 핵심 질문이 나오는 순간. 없으면 음식이나 제품 전체가 보이는 순간\n- 제품명·포장이 잘 보이는 장면\n- 개봉, 자르기, 단면, 내용물을 보여주는 장면\n- 실제로 먹는 순간 (특히 첫 한입)\n- 먹은 직후 맛, 식감, 향을 구체적으로 말하는 발화\n- 가격, 장점, 아쉬운 점, 다른 제품과의 비교\n- 실제로 말한 최종 결론, 1위, 재구매 의사, 댓글 질문\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 의미 없는 대기\n- 말없이 씹기만 하는 긴 구간 (먹는 모습이 보이는 1~2초만 남기기)\n- 같은 음식을 여러 번 먹는 구간은 반응이 가장 분명한 한입만\n- 불필요하게 반복한 설명\n- 말실수 후 다시 말한 경우 앞의 실패한 부분\n\n단, 단면, 개봉, 첫 한입 장면은 음성이 없다는 이유만으로 삭제하지 마. 자르는 소리는 살려.\n\n구성:\n- 여러 제품이면 제품별로 묶고 서로 다른 제품의 설명과 화면을 섞지 마.\n- 마지막은 결론이나 댓글 질문으로 끝내기\n\n자막·표기:\n- 자막은 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기\n- 제품이 처음 나올 때 제품명 표시. 가격을 말하면 그 장면에 가격 표시\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n실제로 말하지 않은 평가나 결론은 만들지 마. 반응이 불분명하면 '확인 필요'로 표시하고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 제품 이름·순서·가격:\n- 첫 장면 강조 자막:\n- 광고·협찬 여부:"
+  },
+  {
+   "number": 2,
+   "style": "product_mukbang",
+   "name": "제품컷 + 먹방 리뷰",
+   "target_seconds": [
+    45,
+    60
+   ],
+   "summary": "이름은 제품을 들고, 맛 평가 아래에는 단면과 먹는 컷, 점수는 얼굴. 자세한 순서는 workflows.product_mukbang.",
+   "workflow": "product_mukbang",
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     45,
+     60
+    ],
+    "hook": "visual",
+    "narration": false,
+    "max_silent_visual": 3.0,
+    "max_shot": 3.0,
+    "frame": "auto",
+    "order": [
+     "intro",
+     "packaging",
+     "crosssection",
+     "eating",
+     "taste",
+     "conclusion"
+    ],
+    "note": "먹방 원본의 실제 발화를 중심으로, 말하는 제품·특징에 맞는 디테일 컷(1~3초)을 덮습니다."
+   },
+   "guideline_prompt": "업로드한 먹방 리뷰 영상과 제품 디테일 컷으로 세로 9:16 숏폼을 편집해줘.\n\n목표 길이는 45~60초로 하되, 먹은 직후 반응이나 문장 끝을 자르면서 억지로 길이를 맞추지 마.\n\n이 영상은 두 종류로 찍었어.\n- 먹방 원본: 말하면서 먹는 영상. 편집의 중심이고, 음성은 이 원본의 실제 발화를 써.\n- 제품 디테일 컷: 패키지, 질감, 자르기, 단면, 내용물, 붓거나 늘어나는 모습 등을 따로 찍은 짧은 컷. 말소리 없음.\n\n먹방 원본에서 남길 부분:\n- 첫 장면 후보: 가장 강한 반응이나 핵심 질문\n- 먹는 순간 (특히 첫 한입과 표정 반응)\n- 먹은 직후 맛, 식감, 향을 구체적으로 말하는 발화\n- 가격, 장점, 아쉬운 점, 다른 제품과의 비교\n- 실제로 말한 최종 결론, 1위, 재구매 의사, 댓글 질문\n\n제품 디테일 컷 넣는 법:\n- 먹방 원본에서 어떤 제품이나 특징을 말할 때, 그 말과 같은 제품·같은 특징의 디테일 컷을 원본 위에 덮어 보여줘. 예: '안에 크림이 꽉 찼다' → 단면 컷, '바삭하다' → 부수는 컷\n- 디테일 컷을 덮는 동안에도 원본 발화는 끊지 말고 그대로 이어서 들리게 해.\n- 컷 하나는 1~3초, 같은 제품 컷을 연속으로 길게 붙이지 마.\n- 첫 한입, 표정 반응, 결론 멘트는 디테일 컷으로 덮지 말고 얼굴이 보이게 둬.\n- 다른 제품의 디테일 컷을 섞어 쓰지 마. 말하는 제품과 화면의 제품이 항상 같아야 해.\n- 자르는 소리처럼 디테일 컷 자체 소리가 살아 있는 컷은 말이 비는 순간에 1~2초 단독으로 넣어도 돼.\n- 첫 장면은 가장 먹음직스러운 디테일 컷(단면, 늘어남 등)으로 시작하고, 1~2초 안에 먹방 원본의 첫 멘트로 넘어가도 돼.\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 의미 없는 대기\n- 말없이 씹기만 하는 긴 구간 (그 자리는 디테일 컷으로 대신하거나 1~2초만 남기기)\n- 같은 음식을 여러 번 먹는 구간은 반응이 가장 분명한 한입만\n- 불필요하게 반복한 설명, 말실수 후 다시 말한 경우 앞의 실패한 부분\n- 디테일 컷 중 흔들리거나 초점이 나간 컷, 거의 같은 각도의 중복 컷\n\n단, 단면, 개봉, 먹는 순간은 음성이 없다는 이유만으로 삭제하지 마.\n\n구성:\n- 소개 → 디테일(패키지·단면·내용물) → 시식 → 평가 → 결론 순서\n- 여러 제품이면 제품별로 묶고 시식한 순서 유지\n- 마지막은 결론이나 댓글 질문으로, 얼굴이 보이는 원본으로 끝내기\n\n이 채널에서 정한 방식 (붕어빵 3종 편집에서 정리, 자세한 순서는 작업 순서 참고):\n- 편집 전에 기획 콘티를 확인하고, 후킹 뒤 제품 순서는 콘티 순서를 그대로 따라.\n- 제품마다 들고 소개하는 장면을 넣고, 제품 하나를 최소 10초는 보여줘(제품이 5개쯤이면 6~12초). 화면이 휙휙 지나가지 않게 해.\n- 반으로 가르는 장면은 놓치는 장면 없이 천천히 찢는 장면으로, 단면이 보이게 넣어줘.\n- 먹는 장면은 입에 들어가기 직전에 베어 물고, 몇 번 씹다가 바로 다음 한입으로 이어줘. 맛이 여러 개면 맛마다 같은 방식으로.\n- 말하는 먹방 리뷰는 빼지 마. 다른 제품의 대사를 섞지 마.\n- 대사 사이에 무음을 남기지 말고, 대사가 끝나면 바로 다음 대사로 이어줘.\n\n귀멸의칼날 5종 최종본에서 확정한 방식 (캡컷에서 직접 고친 완성본 기준):\n- 후킹은 3~5초. 제품을 들어 보이는 컷과 단면 컷을 0.3~0.7초씩 이어 붙이고 후킹 멘트를 깔아.\n- 제품 이름과 뽑기·리액션은 봉지를 들고 말하는 원래 장면 그대로 넣고, 뜯는 장면은 넣지 마.\n- 맛 평가 소리 아래에는 두 쪽 겹친 단면을 0.6초쯤 보여준 뒤 먹는 컷을 깔아줘. 먹는 컷은 촬영 순서대로 0.4~2초마다 바꾸고, 같은 장면을 두 번 쓰지 마.\n- 말없이 먹기만 하는 장면은 따로 넣지 마. 멈춘 화면(정지 컷)도 쓰지 마.\n- 점수와 마지막 총평은 카메라를 보고 말하는 원래 장면으로, 입모양과 소리가 꼭 맞게.\n- 문장과 문장 사이 쉼은 0.01초, 문장 안 단어 사이 쉼은 0.15초까지만.\n- 배속은 컷마다 걸지 말고 완성본 전체에 1.3배 한 번만.\n- 마지막은 1픽 한 줄, 댓글 질문, 구독·팔로우 한마디로 끝내.\n- 자막은 1~2어절씩 짧게, 말이 시작할 때 뜨고 컷이 바뀌는 자리에서 같이 바뀌게.\n\n자막·표기:\n- 자막은 먹방 원본에서 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기. 디테일 컷 위에서도 그 순간의 발화 자막을 이어서 달기\n- 제품이 처음 나올 때 제품명 표시. 가격을 말하면 그 장면에 가격 표시\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n함께 준 대본은 참고용이야. 실제 발화와 다를 수 있으니 같은 뜻의 실제 발화를 찾고, 자막은 실제로 말한 내용 기준으로 해줘. 말한 특징에 맞는 디테일 컷이 없으면 비슷한 컷으로 대신하지 말고 원본 화면을 그대로 둬.\n\n실제로 말하지 않은 평가나 결론은 만들지 마. 반응이 불분명하면 '확인 필요'로 표시하고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 제품 이름·순서·가격:\n- 찍어둔 디테일 컷 (제품별로: 단면, 늘어남, 패키지 등):\n- 첫 장면으로 쓸 디테일 컷과 강조 자막:\n- 광고·협찬 여부:\n- 좌우반전 (포장지 글씨가 거꾸로 찍힌 셀카면 '예'):"
+  },
+  {
+   "number": 3,
+   "style": "cook_mukbang",
+   "name": "조리 짧은 컷 + 먹방 (나레이션 후녹음)",
+   "target_seconds": [
+    55,
+    75
+   ],
+   "summary": "조리 컷은 실제 조리 순서대로 1~3초씩. 나레이션 길이에 맞춘다.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     55,
+     75
+    ],
+    "hook": "visual",
+    "narration": true,
+    "max_silent_visual": 3.0,
+    "max_shot": 4.0,
+    "frame": "auto",
+    "order": [
+     "cooking",
+     "eating",
+     "taste",
+     "conclusion"
+    ],
+    "note": "조리 컷은 짧게, 먹방은 1~2개. 나레이션은 따로 연결합니다."
+   },
+   "guideline_prompt": "업로드한 조리·먹방 영상과 내레이션 파일로 세로 9:16 숏폼을 편집해줘.\n\n목표 길이는 내레이션 길이에 맞추되 45~60초 안팎으로. 내레이션 문장 끝을 자르지 마.\n\n이 영상은 짧은 조리 컷과 먹는 컷을 찍고, 내레이션은 따로 녹음한 거야. 내레이션을 처음부터 끝까지 깔고, 내레이션이 말하는 내용에 맞는 화면을 골라 붙여줘.\n\n화면 고르는 기준:\n- 내레이션이 재료를 말하면 그 재료 컷, 조리 단계를 말하면 그 단계 컷, 맛을 말하면 먹는 컷\n- 조리 컷은 실제 조리 순서대로 배치\n- 재료 손질, 굽기·끓이기, 완성 장면, 단면, 먹는 순간을 우선\n- 같은 동작이 여러 번 찍혔으면 가장 잘 보이는 컷 하나만\n- 컷 하나는 짧게(1~3초), 화면이 오래 멈춰 있지 않게\n\n소리:\n- 내레이션을 가장 크게\n- 지글거리는 소리, 자르는 소리, 씹는 소리처럼 장면을 살리는 원본 소리는 내레이션 밑에 작게 남기기\n- 원본에 있는 말소리는 내레이션과 겹치면 줄이기\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 의미 없는 대기\n- 내레이션과 관계없는 컷\n- 흔들리거나 초점이 나간 컷\n\n자막·표기:\n- 자막은 내레이션 파일에서 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기\n- 재료 이름이나 분량을 말하면 자막으로 정확히 표시\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n함께 준 대본은 참고용이야. 내레이션 실제 녹음과 다를 수 있으니 자막과 컷 배치는 녹음 기준으로 해줘. 내레이션이 말하는 장면이 원본에 없으면 비슷한 장면으로 대신하지 말고 없다고 알려줘.\n\n실제로 말하지 않은 평가나 결론은 만들지 말고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 요리 이름:\n- 첫 장면으로 쓸 컷과 강조 자막:\n- 촬영하지 않은 장면:\n- 광고·협찬 여부:"
+  },
+  {
+   "number": 4,
+   "style": "recipe",
+   "name": "레시피 (얼굴 후킹 + 조리 + 나레이션)",
+   "target_seconds": [
+    22,
+    70
+   ],
+   "summary": "얼굴 후킹 → 완성 요리 1~2초 → 재료 → 조리 단계 → 완성 → 먹기 → 질문. 단계 순서는 바꾸지 않는다.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     22,
+     70
+    ],
+    "hook": "visual",
+    "narration": true,
+    "max_silent_visual": 3.0,
+    "max_shot": 4.0,
+    "frame": "auto",
+    "order": [
+     "eating",
+     "cooking",
+     "eating"
+    ],
+    "note": "완성 장면/얼굴 후킹으로 시작하고 조리 컷을 순서대로 잇습니다."
+   },
+   "guideline_prompt": "업로드한 레시피 영상과 내레이션 파일로 세로 9:16 숏폼을 편집해줘.\n\n목표 길이는 45~60초로 하되, 내레이션이나 얼굴 멘트의 문장 끝을 자르지 마.\n\n구성 (이 순서로):\n1. 얼굴 후킹: 얼굴이 나오는 장면에서 요리를 소개하거나 질문하는 멘트. 원본 음성 그대로 살리기\n2. 완성 요리를 1~2초 짧게 먼저 보여주기\n3. 재료 소개\n4. 조리 단계를 실제 순서대로. 단계 순서는 절대 바꾸지 마.\n5. 완성 장면, 단면이나 담음새\n6. 먹는 순간과 맛 평가\n7. 마지막 멘트나 댓글 질문\n\n화면 고르는 기준:\n- 내레이션이 말하는 단계와 같은 조리 컷을 붙이기\n- 손질, 계량, 넣는 순간, 색이 변하는 순간처럼 따라 하는 데 필요한 장면 우선\n- 같은 동작은 가장 잘 보이는 컷 하나만, 컷 하나는 1~3초\n\n소리:\n- 얼굴 후킹은 원본 음성, 조리 구간은 내레이션을 가장 크게\n- 자르는 소리, 지글거리는 소리는 내레이션 밑에 작게 남기기\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 기다리는 시간 (끓이기·굽기는 시작과 끝만)\n- 따라 하는 데 필요 없는 반복 동작\n- 말실수 후 다시 말한 경우 앞의 실패한 부분\n\n자막·표기:\n- 자막은 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기\n- 재료 이름, 분량, 시간, 불 세기를 말하면 자막으로 정확히 표시. 말하지 않은 분량은 지어내지 마.\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n함께 준 대본은 참고용이야. 실제 녹음과 다를 수 있으니 자막과 컷 배치는 녹음 기준으로 해줘. 원본에 없는 단계는 비슷한 장면으로 대신하지 말고 없다고 알려줘.\n\n실제로 말하지 않은 평가나 결론은 만들지 말고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 요리 이름:\n- 얼굴 후킹 멘트:\n- 촬영하지 않은 단계:\n- 광고·협찬 여부:"
+  },
+  {
+   "number": 5,
+   "style": "vlog",
+   "name": "브이로그·현장 체험 (짧은 컷 + 현장 멘트)",
+   "target_seconds": [
+    60,
+    70
+   ],
+   "summary": "컷 2초 이내, 같은 동작은 한 컷. 현장 멘트는 가장 센 한두 마디. 마지막은 단체 장면이나 받은 물건 전체샷.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     60,
+     70
+    ],
+    "hook": "visual",
+    "narration": true,
+    "max_silent_visual": 2.0,
+    "max_shot": 2.0,
+    "frame": "auto",
+    "order": [],
+    "note": "60~70초 고정. 1~2초 컷을 이어 붙이고, 같은 동작은 한 컷만, 현장 멘트는 가장 센 한두 마디만 남깁니다."
+   },
+   "guideline_prompt": "업로드한 현장 영상에서 중요한 부분을 골라 세로 9:16 숏폼으로 편집해줘.\n\n목표 길이는 45~60초로 하되, 현장 멘트나 문장 끝을 자르면서 억지로 길이를 맞추지 마.\n\n남길 장면:\n- 첫 장면: 받은 물건, 결과, 가장 웃기거나 놀라운 순간처럼 가장 눈에 띄는 화면\n- 장소·부스·간판이 보이는 장면\n- 직접 체험하는 장면 (뽑기, 참여, 구경, 공연 관람 등)\n- 현장에서 본인이나 다른 사람이 한 핵심 멘트 (현장음 그대로)\n- 받은 물건, 결과, 먹은 것\n- 실제로 말한 결론이나 댓글 질문\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 의미 없는 대기, 이동\n- 현장음이 길게 늘어지는 구간 (멘트는 핵심 한마디 위주로)\n- 길이가 넘치면 전경, 입장, 이동 장면부터\n- 흔들리거나 초점이 나간 컷\n\n단, 받은 물건 클로즈업, 결과 공개, 무대 장면은 음성이 없다는 이유만으로 삭제하지 마.\n\n구성:\n- 실제로 일어난 순서가 이야기라면 그 순서 유지\n- 장소나 행사가 여러 곳이면 장소별로 묶고 섞지 마.\n- 마지막은 결론, 받은 물건 전체샷이나 댓글 질문으로 끝내기\n\n자막·표기:\n- 자막은 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기. 현장 멘트에도 자막\n- 장소·행사가 처음 나올 때 이름 표시\n- 무대 공연은 음원 저작권 때문에 짧게\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n실제로 말하지 않은 평가나 결론은 만들지 마. 근거가 부족하면 '확인 필요'로 표시하고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 장소·행사 이름과 순서:\n- 첫 장면과 강조 자막:\n- 꼭 살릴 현장 멘트:\n- 촬영하지 않은 장면:\n- 광고·협찬 여부:"
+  },
+  {
+   "number": 6,
+   "style": "restaurant",
+   "name": "맛집 리뷰 (짧은 컷 + 먹방 + 나레이션)",
+   "target_seconds": [
+    22,
+    55
+   ],
+   "summary": "음식 클로즈업 → 외관·간판 → 메뉴판·가격 → 상차림 → 메뉴별 한입 → 결론. 메뉴끼리 섞지 않는다.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     22,
+     55
+    ],
+    "hook": "visual",
+    "narration": true,
+    "max_silent_visual": 3.0,
+    "max_shot": 4.0,
+    "frame": "auto",
+    "order": [
+     "packaging",
+     "cooking",
+     "eating",
+     "taste",
+     "conclusion"
+    ],
+    "note": "가게·메뉴·음식·먹방 컷 위주. 나레이션은 따로 연결합니다."
+   },
+   "guideline_prompt": "업로드한 맛집 영상과 내레이션 파일로 세로 9:16 숏폼을 편집해줘.\n\n목표 길이는 내레이션 길이에 맞추되 45~60초 안팎으로. 내레이션 문장 끝을 자르지 마.\n\n이 영상은 가게와 음식을 짧은 컷으로 찍고, 내레이션은 따로 녹음한 거야. 내레이션을 처음부터 끝까지 깔고, 내레이션이 말하는 내용에 맞는 화면을 골라 붙여줘.\n\n남길 장면 (이 순서를 기본으로):\n1. 첫 장면: 가장 맛있어 보이는 음식 클로즈업이나 단면, 첫 한입\n2. 가게 외관·간판\n3. 메뉴판이나 가격이 보이는 장면\n4. 음식이 나오는 장면과 전체 상차림\n5. 메뉴별 클로즈업, 단면, 먹는 순간\n6. 실제로 말한 결론, 재방문 의사, 댓글 질문\n\n화면 고르는 기준:\n- 내레이션이 메뉴를 말하면 그 메뉴 컷, 맛을 말하면 먹는 컷\n- 메뉴가 여러 개면 메뉴별로 묶고 서로 다른 메뉴의 설명과 화면을 섞지 마.\n- 같은 동작은 가장 잘 보이는 컷 하나만, 컷 하나는 1~3초\n\n소리:\n- 내레이션을 가장 크게\n- 지글거리는 소리, 씹는 소리처럼 장면을 살리는 원본 소리는 작게 남기기\n\n줄일 부분:\n- 촬영 준비, 카메라 조정, 의미 없는 대기, 이동\n- 흔들리거나 초점이 나간 컷\n- 내레이션과 관계없는 컷\n\n단, 음식 클로즈업, 단면, 먹는 순간은 음성이 없다는 이유만으로 삭제하지 마.\n\n자막·표기:\n- 자막은 내레이션에서 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기\n- 가게 이름이 처음 나올 때 표시. 메뉴명과 가격은 말한 그대로 표시하고, 말하지 않은 가격이나 위치는 지어내지 마.\n- 다른 손님 얼굴이 크게 잡힌 컷은 피하기\n- 광고·협찬을 언급하면 화면 상단에 '유료광고 포함'을 처음부터 끝까지 표시\n\n함께 준 대본은 참고용이야. 실제 녹음과 다를 수 있으니 자막과 컷 배치는 녹음 기준으로 해줘. 원본에 없는 장면은 비슷한 장면으로 대신하지 말고 없다고 알려줘.\n\n실제로 말하지 않은 평가나 결론은 만들지 말고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 가게 이름·지역:\n- 메뉴 이름·순서·가격:\n- 첫 장면과 강조 자막:\n- 촬영하지 않은 장면:\n- 광고·협찬 여부:"
+  },
+  {
+   "number": 7,
+   "style": "commentary",
+   "name": "영화·TV·애니 해석 리뷰 (말하는 영상 + 작품 장면)",
+   "target_seconds": [
+    60,
+    66
+   ],
+   "summary": "앱 자동 편집은 심플 편집: 무음과 버벅임만 빼고 가장 잘 말한 테이크만, 말한 순서와 길이는 그대로. 자료 컷·효과음·커버까지 만드는 완성본은 accounts.iyo_archive를 따른다.",
+   "workflow": null,
+   "in_app": true,
+   "app_settings": {
+    "target": [
+     45,
+     65
+    ],
+    "hook": "speech",
+    "narration": false,
+    "max_silent_visual": 3.0,
+    "max_shot": null,
+    "frame": "auto",
+    "order": [],
+    "note": "심플 편집: 무음 제거 · 버벅인 부분 제거 · 가장 잘 말한 테이크만 · 말끝 보존 · 순서와 길이 그대로. 작품 장면은 직접 연결합니다."
+   },
+   "guideline_prompt": "업로드한 작품 해석·리뷰 영상에서 중요한 부분을 골라 세로 9:16 숏폼으로 편집해줘.\n\n목표 길이는 45~60초로 하되, 해석이나 평가의 문장 끝을 자르면서 억지로 길이를 맞추지 마.\n\n이 영상은 진행자가 말하는 영상과 작품 장면으로 이루어져 있어. 진행자의 해석과 평가가 중심이야.\n\n남길 장면:\n- 첫 장면: 핵심 질문을 던지는 진행자 멘트\n- 해석의 근거가 되는 장면·설정을 설명하는 구간\n- 진행자의 해석과 그 이유\n- 실제로 말한 결론과 댓글 질문\n\n작품 장면 쓰는 법:\n- 작품 장면은 진행자가 그 장면을 이야기하는 순간에만 짧게 넣기\n- 업로드한 영상 안에 있는 작품 장면만 쓰고, 컷 하나는 몇 초 이내로\n- 진행자 설명 없이 작품 장면만 길게 이어 붙이지 마.\n- 작품 원래 대사·음악보다 진행자 음성을 우선하고, 겹치면 작품 소리를 줄이기\n\n구성:\n- 질문 → 근거가 되는 장면·설정 → 해석 → 결론·질문 순서\n- 해석의 논리 순서를 바꾸지 마.\n\n줄일 부분:\n- 줄거리 설명 (길이가 넘치면 가장 먼저 줄이기)\n- 반복한 설명, 말실수 후 다시 말한 경우 앞의 실패한 부분\n- 의미 없는 대기와 긴 무음\n\n자막·표기:\n- 자막은 실제로 말한 내용 그대로, 한 화면에 짧게 끊어서 달기\n- 진행자가 '~로 볼 수 있다'처럼 해석이라고 말한 부분을 사실처럼 단정하는 자막으로 바꾸지 마.\n- 작품명이 처음 나올 때 작품명 표시. 등장인물 이름은 진행자가 말할 때 자막으로\n- 결말·반전을 다루면 첫 장면부터 '[작품명] 스포일러'를 표시하고, 결말 장면은 경고 뒤에 배치\n\n함께 준 대본은 참고용이야. 실제 발화와 다를 수 있으니 같은 뜻의 실제 발화를 찾고, 자막은 실제로 말한 내용 기준으로 해줘.\n\n실제로 말하지 않은 해석이나 결론은 만들지 마. 근거가 부족하면 '확인 필요'로 표시하고, 먼저 추천 편집본을 만들어 내가 확인할 수 있게 해줘.\n\n이번 영상 정보:\n- 작품명:\n- 핵심 질문:\n- 꼭 넣을 작품 장면:\n- 스포일러 여부:\n- 광고·협찬 여부:",
+   "full_rules": "accounts.iyo_archive.edit_rules"
+  },
+  {
+   "number": 8,
+   "style": "event",
+   "name": "행사 브이로그 (셀카 후킹 + 나레이션 + 행사 장면)",
+   "target_seconds": [
+    18,
+    25
+   ],
+   "summary": "본인이 받은 소품을 들고 말하는 셀카로 시작해, 나레이션 단어가 바뀔 때마다 행사 장면을 바꿔 덮는 20초 안팎 숏폼. 나레이션 1.25배, 문장 사이·안 쉼 0.01초(첫 자음은 살림), 장면 현장음 -20dB.",
+   "workflow": "event",
+   "in_app": false,
+   "app_settings": {
+    "target": [
+     18,
+     25
+    ],
+    "hook": "speech",
+    "narration": true,
+    "max_silent_visual": 2.2,
+    "max_shot": 2.2,
+    "frame": "auto",
+    "order": [],
+    "note": "20초 안팎, 나레이션 약 1.25배. 셀카 후킹 뒤 사람 많은 현장 → 빈 장면 대비, 무음 0.01초, 장면 현장음 -20dB."
+   },
+   "guideline_prompt": null
+  }
+ ],
+ "workflows": {
+  "common": {
+   "format": "iyoring-workflow",
+   "version": 1,
+   "style": "common",
+   "name": "리뷰하는 이요링 공통 규칙",
+   "summary": "모든 먹방·리뷰 유형에 쓰는 채널 공통 규칙. 완성본 61개(2026-07~12) 실측과 사용자 피드백(붕어빵 3종, 귀멸의칼날 5종 최종본)에서 정리.",
+   "numbers": {
+    "length_median_seconds": 52.8,
+    "max_pause_seconds": 0.15,
+    "speech_coverage": 0.98,
+    "cut_median_seconds": 1.0,
+    "loudness_lufs": -14,
+    "peak_db": -1.5,
+    "sentence_gap_seconds": 0.01,
+    "output_speed": 1.3,
+    "av_sync_max_seconds": 0.033,
+    "caption_words": [
+     1,
+     2
+    ]
+   },
+   "steps": [
+    {
+     "id": "principles",
+     "title": "지키는 원칙",
+     "do": [
+      "실제로 말한 것만 쓴다. 말하지 않은 평가·결론은 만들지 않는다.",
+      "원본은 바꾸지 않는다. 결과물은 새 파일로 만들고, 사용자가 편집 중인 프로젝트는 덮어쓰지 않는다.",
+      "AI 목소리는 쓰지 않는다. 비는 대사는 사용자가 직접 녹음한다.",
+      "결과물은 드라이브 원본 폴더 안 버전 폴더에 넣고, 예전 버전·중복 파일과 스튜디오의 예전 프로젝트는 정리한다.",
+      "같은 편집 목록을 스튜디오에도 불러와 둔다. 사용자가 고친 뒤 직접 추출한다."
+     ]
+    },
+    {
+     "id": "style",
+     "title": "채널 스타일",
+     "do": [
+      "후킹은 '아니 …', '요즘 …', '…다는데'처럼 이슈어(SNS·유행·품절·신상)로 시작한다.",
+      "제품 블록 끝은 'N점 드릴게요' 같은 평가, 영상 끝은 시청자 질문('여러분은 …?').",
+      "말이 처음부터 끝까지 깔린다(무음 0). 컷 길이는 1초 안팎.",
+      "자막은 가운데 한 줄, 흰 글씨 + 검은 외곽선, 1~2어절. 말이 시작할 때 뜨고 컷과 같은 프레임에 바뀐다.",
+      "문장 사이 쉼은 0.01초. 말 더듬·중복·다시 찍은 테이크는 빼고 가장 좋은 테이크 하나만.",
+      "이름·리액션·점수·총평은 말하는 원래 장면 그대로. 후킹과 맛 평가 아래에는 같은 제품의 단면·먹는 컷을 깐다.",
+      "배속은 완성본 전체에 한 번(1.3배). 소리는 atempo로, Rubber Band는 기계음이라 쓰지 않는다.",
+      "얼굴이 나오는 컷은 입모양과 소리를 한 프레임(0.033초) 안에서 맞춘다. 뒤쪽 컷까지 확인한다.",
+      "포장지 글씨가 거꾸로 찍힌 셀카 원본은 화면 전체를 좌우반전한다."
+     ]
+    }
+   ],
+   "checklist": [
+    "실제로 말한 내용만 들어갔다",
+    "AI 목소리가 없다",
+    "끝이 시청자 질문이다",
+    "문장 사이 쉼이 0.01초이고 중복 말이 없다",
+    "뒤쪽 컷까지 입모양과 소리가 맞는다",
+    "최종 렌더 소리에 기계음이 없다"
+   ]
+  },
+  "product_mukbang": {
+   "format": "iyoring-workflow",
+   "version": 1,
+   "style": "product_mukbang",
+   "number": 2,
+   "name": "제품컷 + 먹방 리뷰",
+   "summary": "여러 제품을 하나씩 봉지째 들고 이름을 말하고, 맛 평가 소리 아래에 겹친 단면 → 먹는 컷들을 촬영 순서대로 깔고, 점수는 카메라를 보고 말하는 원래 장면으로 끝낸다. 문장 사이 쉼 0.01초, 완성본 전체 1.3배속 한 번, 화면과 소리는 한 프레임(0.033초) 안에서 맞춘다.",
+   "learned_from": [
+    {
+     "video": "붕어빵 3종 (오뚜기·비비고·밀클레버, 팥·슈크림)",
+     "date": "2026-12-16~19",
+     "note": "사용자가 직접 마무리한 v6 편집(65구간, 대사 소리 조각 22개)과 편집 요청에서 정리"
+    },
+    {
+     "video": "1215 이삭 (이삭토스트 3종)",
+     "date": "2026-12-15",
+     "note": "사용자가 41.6초 → 34.6초로 다시 자른 완성본: 무음 0, 화면이 어색하면 소리만 떼어 먹는 장면 위에"
+    },
+    {
+     "video": "귀멸의칼날 5종 (젠이츠·탄지로·네즈코·카이가쿠·아카자)",
+     "date": "2026-12-21~22",
+     "note": "v1~v4.8 피드백: 중복 말·후킹 길이·문장 사이 0.01초·기계음(Rubber Band→atempo)·1.3배속·먹방 통째로·봉지 들고 이름·겹친 단면 원본 장면"
+    },
+    {
+     "video": "귀멸의칼날 5종 최종본(사용자가 캡컷에서 완성, 55.9초)",
+     "date": "2026-12-23",
+     "note": "v4.8(282초)과 원본을 프레임·소리로 대조. 화면 밀림(최대 0.52초) 원인 수정, 먹방은 맛 평가 아래 짧은 컷으로, 자막 99개 기준으로 나누기·시작 시각 수정"
+    }
+   ],
+   "settings": {
+    "target": [
+     45,
+     60
+    ],
+    "hook": "visual",
+    "narration": false,
+    "max_silent_visual": 3.0,
+    "max_shot": 3.0,
+    "frame": "auto",
+    "order": [
+     "intro",
+     "packaging",
+     "crosssection",
+     "eating",
+     "taste",
+     "conclusion"
+    ],
+    "note": "먹방 원본의 실제 발화를 중심으로, 말하는 제품·특징에 맞는 디테일 컷(1~3초)을 덮습니다."
+   },
+   "numbers": {
+    "max_pause_seconds": 0.15,
+    "product_block_min_seconds": 10,
+    "tear_slow_speed": 0.56,
+    "caption_words": [
+     1,
+     2
+    ],
+    "loudness_lufs": -14,
+    "peak_db": -1.5,
+    "cut_step_seconds": 0.01,
+    "sentence_gap_seconds": 0.01,
+    "word_gap_max_seconds": 0.15,
+    "hook_seconds": [
+     3,
+     5
+    ],
+    "crosssection_seconds": 0.6,
+    "output_speed": 1.3,
+    "product_block_seconds": [
+     6,
+     12
+    ],
+    "caption_chars": [
+     7,
+     12
+    ],
+    "bite_shot_seconds": [
+     0.4,
+     2.0
+    ],
+    "bite_shot_average_seconds": 0.9,
+    "av_sync_max_seconds": 0.033,
+    "caption_start_delay_seconds": 0.12,
+    "caption_cut_snap_seconds": 0.15
+   },
+   "steps": [
+    {
+     "id": "conti",
+     "title": "기획 콘티부터 확인",
+     "do": [
+      "편집 전에 기획 콘티(확정 후킹·구성표·녹음 대본·자막·썸네일)를 받는다. 없으면 먼저 달라고 한다.",
+      "콘티의 목표 길이와 제품 순서를 그대로 따른다. 실제로 촬영된 말과 장면만 쓴다.",
+      "콘티에 있는데 촬영되지 않은 컷(예: 길거리 붕어빵 시식, 위아래 분할 단면)은 [확보 필요]로 따로 알린다.",
+      "끝은 1픽 멘트('저는 OO가 제일…') + 댓글 질문('뭐가 제일 맛있으셨어요? 댓글로 달아주세요') + 구독·팔로우 한마디로 맺는다.",
+      "보고할 것: 배속 전·후 길이, 제품별 시작 타임코드, 같은 말을 여러 번 찍은 곳에서 남긴 테이크.",
+      "레퍼런스 영상을 받으면 받아쓰기·무음 길이·후킹 길이·제품당 길이를 실제로 재서 맞춘다(눈대중 금지)."
+     ]
+    },
+    {
+     "id": "sources",
+     "title": "원본 점검",
+     "do": [
+      "원본 폴더에 다른 영상 원본이 섞여 있지 않은지 썸네일로 확인한다.",
+      "핀마이크가 꺼진 채 찍힌 클립(완전 무음 약 -91dB)을 찾는다. 그 구간은 화면만 쓰고 대사는 녹음으로 채운다.",
+      "아주 작게 녹음된 클립(-47~-60dB)은 '자동' 소리 버튼으로 키운다(최대 4000%).",
+      "원본은 바꾸지 않는다. 'PC 파일 바로 연결'로 복사 없이 연결한다.",
+      "셀카로 찍어 포장지 글씨가 거꾸로 보이면 도구 줄의 '⇋ 좌우반전'을 누른다(전체에 적용)(귀멸의칼날 5종 최종본은 좌우반전 + 약 1.07배 확대)."
+     ]
+    },
+    {
+     "id": "hook",
+     "title": "후킹 (3~5초)",
+     "do": [
+      "콘티의 확정 후킹 문장으로 바로 시작한다. 인사·준비 장면은 넣지 않는다.",
+      "후킹은 3~5초 안에 끝낸다(레퍼런스 4편 실측 1.8~4.3초). 8초는 길다.",
+      "후킹 소리 아래에는 제품을 들어 보이는 컷과 단면 컷을 빠르게 잇는다(최종본: 3.9초 안에서 컷당 0.3~0.7초).",
+      "반으로 가른 제품(햄버거·샌드)은 두 쪽을 겹쳐 든 장면을 쓴다. 한 쪽만 나오면 안 된다."
+     ]
+    },
+    {
+     "id": "order",
+     "title": "제품 순서와 묶기",
+     "do": [
+      "후킹 뒤에는 콘티(또는 사용자가 정한) 순서대로 제품을 하나씩 보여 준다. 붕어빵 3종: 1. 오뚜기 → 2. 비비고 → 3. 밀클레버.",
+      "귀멸의칼날 5종: 1. 젠이츠 → 2. 탄지로 → 3. 네즈코 → 4. 카이가쿠 → 5. 아카자.",
+      "제품별로 묶는다. 말하는 제품과 화면의 제품이 항상 같아야 한다.",
+      "다른 제품의 대사를 다른 제품 화면 위에 깔지 않는다."
+     ]
+    },
+    {
+     "id": "block",
+     "title": "제품 블록: 이름 → 맛 평가(단면·먹는 컷) → 점수",
+     "do": [
+      "순서: 봉지 들고 이름 → (띠부씰·리액션) → 맛 평가 소리 아래 겹친 단면 0.6초 → 먹는 컷들 → 점수.",
+      "제품 이름은 봉지를 들고 말하는 원래 장면을 소리째 넣는다(1~1.7초). 봉지 뜯는 장면은 넣지 않는다.",
+      "겹친 단면은 맛 평가 첫마디 아래에 0.4~0.7초. 완전 정지 화면은 쓰지 않고 살짝 움직이는 원래 장면을 쓴다.",
+      "단면 장면은 빵이 잘 보이는 위치를 고른다. 예: 네즈코 딸기샌드는 얼굴 옆 위로 들어 올린 장면.",
+      "점수는 손가락과 얼굴이 보이는 원래 장면으로(0.4~0.8초). 맛 평가가 끝나면 바로 붙인다.",
+      "반으로 가르는 장면을 쓸 때는 놓치는 장면을 빼고, 천천히 찢는 장면을 슬로우(약 0.56×)로 보여 준다.",
+      "제품 하나는 6~12초(5종일 때 최종본 실측 6.3~12.2초). 제품이 3개 이하면 최소 10초. 평가·점수 멘트까지 남긴다."
+     ]
+    },
+    {
+     "id": "bites",
+     "title": "먹방 리듬",
+     "do": [
+      "먹는 장면은 말없이 따로 두지 않고 맛 평가 소리 아래에 깐다. v4.8은 먹방을 통째로 넣어 282초 중 213초가 먹방이었고, 사용자는 이를 짧은 컷으로 잘라 전체를 55.9초로 만들었다.",
+      "첫 입부터 마지막 입까지 고르게 골라 촬영 순서대로 잇는다. 빵이 점점 줄어드는 순서가 보이고 같은 장면이 두 번 나오지 않는다.",
+      "컷 하나는 0.4~2초(평균 0.9초). 맛 평가가 길면 1~2초, 짧으면 0.4~0.7초.",
+      "컷은 단어가 시작하는 곳에서 바꾼다. 자막도 같은 프레임에 바뀐다.",
+      "붕어빵 방식도 같은 원리다: 쫀득하게 찢는 장면 → 입에 들어가기 직전에 컷 → 베어 물고 몇 번 씹다가 → 바로 다음 한입.",
+      "말하는 먹방 리뷰(먹으면서 한 맛 평가)를 빼먹지 않는다."
+     ]
+    },
+    {
+     "id": "dialogue",
+     "title": "대사: 얼굴이 나올 때와 화면을 깔 때",
+     "do": [
+      "얼굴(말하는 원래 장면) 그대로: 제품 이름, 뽑기·리액션, 점수, 마지막 총평·질문.",
+      "다른 화면을 까는 곳: 후킹 멘트와 맛 평가. 맛 평가 아래에는 같은 제품의 단면·먹는 컷만 깐다.",
+      "맛 평가 소리는 원본 순서대로 쓴다. 다른 제품의 소리나 화면을 섞지 않는다.",
+      "영상을 레이어로 겹쳐 올리지 않는다(재생이 버벅인다). 필요하면 ♪ 오디오 추출(R)로 소리 전용 조각을 만든다.",
+      "대사 시작점은 단어에 맞춘다. 예: 비비고는 반갈할 때 '약간 십원빵 같기도 하고요'부터.",
+      "🔗 연결을 켜 두면 화면을 자르거나 옮길 때 대사가 같이 따라온다. 빈틈은 오른쪽 클릭 '간격 채우기·모든 간격 채우기'로 붙인다."
+     ]
+    },
+    {
+     "id": "silence",
+     "title": "무음 0",
+     "do": [
+      "문장과 문장 사이 쉼은 0.01초. 문장 안 단어 사이는 그대로 두되 0.15초 넘는 쉼만 0.15초로 줄인다(레퍼런스 무음 중간값 0.02~0.03초).",
+      "말 더듬, 같은 말 반복, 다시 찍은 테이크는 빼고 가장 좋은 테이크 하나만 남긴다. 0.01초 단위로 조각을 나눠 받아쓰기로 확인한다.",
+      "'나쁘/나쁘진'처럼 받침에서 소리가 잠깐 끊긴 것은 중복이 아니다. 실제로 다시 시작한 말(예: '여러분은 제…')만 뺀다.",
+      "말 시작은 소리 시작에 딱, 말끝은 소리가 잦아드는 곳까지 살린다(잘리면 어색하다).",
+      "말이 없는 먹방 구간을 남기지 않는다. 처음부터 끝까지 말이 이어진다.",
+      "컷과 Q·W·E 자르기는 0.01초 단위로 맞춘다."
+     ]
+    },
+    {
+     "id": "record",
+     "title": "빈 대사는 직접 녹음",
+     "do": [
+      "대사가 없는 구간(마이크 꺼짐 등)은 녹음 대본을 만들어 사용자가 직접 녹음한다. AI 목소리는 쓰지 않는다.",
+      "재생 위치를 정하고 '🎙 녹음'을 누르면 그 자리부터 편집본을 틀면서 녹음되고, 소리 줄에 깔린다."
+     ]
+    },
+    {
+     "id": "sync",
+     "title": "화면과 소리 싱크",
+     "do": [
+      "얼굴이 나오는 컷은 입모양과 소리가 한 프레임(0.033초) 안에서 맞아야 한다.",
+      "v4.8은 컷마다 화면만 한 프레임까지 길어진 것이 쌓여 젠이츠 0.14초 → 탄지로 0.2초 → 네즈코 0.3초 → 카이가쿠 0.4초 → 마무리 0.52초 화면이 늦었다. 프로그램이 이제 누적 시각으로 프레임을 나눠 쌓이지 않는다.",
+      "렌더한 영상의 뒤쪽 얼굴 컷을 반드시 확인한다. 밀림은 뒤로 갈수록 커진다.",
+      "폰 원본은 30fps로 적혀 있어도 실제 30.1fps일 수 있다. 프레임 번호 ÷ 30으로 시간을 계산하지 말고 영상에 적힌 시각(PTS)을 쓴다.",
+      "다른 편집기로 옮길 때는 화면과 소리를 따로 떼기 전에 싱크부터 맞춘다."
+     ]
+    },
+    {
+     "id": "speed",
+     "title": "속도",
+     "do": [
+      "배속은 완성본 전체에 한 번만 1.3배(1.4배는 말이 너무 빠르다는 피드백). 컷마다 따로 배속하지 않는다. 짧은 컷마다 늘이면 기계음이 난다.",
+      "편집 목록은 1배속으로 만들어 렌더하고, 내보내기의 '최종 속도'로 1.3을 건다. 구간 배속을 썼다면 최종 속도는 원래 속도로 둔다(두 번 빨라지지 않게).",
+      "배속 소리는 atempo로 한다. 좌우가 같은 폰 녹음은 한 채널로 합쳐 한 번만 늘인다. Rubber Band는 기계음으로 들려서 쓰지 않는다(2026-12-22 A/B: 원본·Rubber Band·모노 atempo·빨리감기 중 모노 atempo만 깨끗함).",
+      "편집 화면 미리보기의 배속은 브라우저가 늘여서 기계음이 날 수 있다. 소리는 최종 렌더로 확인한다."
+     ]
+    },
+    {
+     "id": "captions",
+     "title": "자막",
+     "do": [
+      "캡션 자막 탭의 '생성'은 편집본에서 실제로 들리는 소리를 인식한다(1~3분).",
+      "한 자막은 1~2어절, 7글자 안팎(최대 12글자). 최종본 자막 99개 중 86개가 1~2어절이다.",
+      "문장이 끝나면 자막도 끊는다. '나쁘지 않은 것 / 같아요 / 맛있습니다'처럼 말 덩어리로 나눈다.",
+      "자막은 말이 시작할 때 뜬다. 인식기가 적은 시각은 평균 0.12초 빨라서 그대로 쓰면 자막이 먼저 나온다.",
+      "가까운(0.15초 안) 컷이 있으면 컷과 같은 프레임에 바꾼다(최종본 99개 중 59개). 말하는 동안 자막이 비는 프레임이 없다.",
+      "한 줄, 화면 가운데, 흰 글씨 + 검은 외곽선. 한 화면에 한 문장만.",
+      "고유명사·숫자는 직접 고친다(예: '3인의' → '3위는', '팥은 낫거든요' → '팥보단 낫거든요')."
+     ]
+    },
+    {
+     "id": "export",
+     "title": "내보내기와 확인",
+     "do": [
+      "최종 속도·길이를 확인하고 최종 편집본을 만든다. MP4와 SRT가 함께 저장된다.",
+      "소리는 마지막에 한 번만 압축되고 -14 LUFS·최고점 -1.5dB로 맞춰진다.",
+      "받은 MP4를 끝까지 재생해 길이가 타임라인과 같은지, 뒤쪽 컷까지 입모양이 맞는지, 소리가 깨지지 않는지 확인한다.",
+      "결과물은 드라이브 원본 폴더 안 버전 폴더(예: 편집본_v4)에 넣는다. 예전 버전·비교용·중복 파일은 지운다.",
+      "같은 편집 목록을 스튜디오에도 불러와 렌더해 둔다. 사용자가 스튜디오에서 고치고 직접 추출한다. 예전 버전 프로젝트는 지운다."
+     ]
+    }
+   ],
+   "checklist": [
+    "기획 콘티를 확인했다",
+    "포장지 글씨가 똑바로 보인다(거꾸로면 좌우반전)",
+    "후킹이 3~5초이고, 반으로 가른 제품은 두 쪽 겹친 장면이다",
+    "후킹 뒤 제품 순서가 콘티와 같다",
+    "제품 이름이 봉지 들고 말하는 원래 장면이다(뜯는 장면 없음)",
+    "맛 평가 첫마디 아래에 두 쪽 겹친 단면이 0.6초쯤, 살짝 움직이는 원래 장면으로 있다",
+    "먹는 컷이 맛 평가 소리 아래에 촬영 순서대로 있고, 같은 장면이 두 번 나오지 않는다",
+    "이름·점수·총평은 얼굴이 보이는 원래 장면이다",
+    "말하는 먹방 리뷰가 빠지지 않았다",
+    "다른 제품 대사가 섞이지 않았다",
+    "중복 말·더듬·다시 찍은 테이크가 없다",
+    "문장 사이 쉼이 0.01초, 0.15초 넘는 쉼과 말없는 먹방이 없다",
+    "끝이 1픽 + 댓글 질문 + 구독·팔로우다",
+    "최종 속도가 의도한 값이다(전체 1.3배, 구간 배속이면 원래 속도)",
+    "최종 렌더 소리에 기계음이 없다",
+    "마지막 제품과 마무리 컷까지 입모양과 소리가 맞는다",
+    "자막이 1~2어절씩, 말과 컷에 맞춰 바뀌고 고유명사를 고쳤다",
+    "MP4 길이가 타임라인과 같고 SRT가 함께 저장됐다"
+   ]
+  },
+  "event": {
+   "format": "iyoring-workflow",
+   "version": 1,
+   "style": "event",
+   "number": 8,
+   "name": "행사 브이로그 (셀카 후킹 + 나레이션 + 행사 장면)",
+   "summary": "본인이 받은 소품을 들고 말하는 셀카로 시작해, 나레이션 단어가 바뀔 때마다 행사 장면을 바꿔 덮는 20초 안팎 숏폼. 나레이션 1.25배, 문장 사이·안 쉼 0.01초(첫 자음은 살림), 장면 현장음 -20dB.",
+   "learned_from": [
+    {
+     "video": "tvN 20주년 롯데월드 통대관 (틱톡 앰버서더 초대)",
+     "date": "2026-12-19~20",
+     "note": "v1~v6 피드백과 사용자가 캡컷에서 완성한 최종본(20.78초): v6 18컷을 그대로 쓰고 표지 3프레임·자막 굽기·약 1.045배 더 빠르게·-9.8 LUFS만 더함"
+    }
+   ],
+   "settings": {
+    "target": [
+     18,
+     25
+    ],
+    "hook": "speech",
+    "narration": true,
+    "max_silent_visual": 2.2,
+    "max_shot": 2.2,
+    "frame": "auto",
+    "order": [],
+    "note": "20초 안팎, 나레이션 약 1.25배. 셀카 후킹 뒤 사람 많은 현장 → 빈 장면 대비, 무음 0.01초, 장면 현장음 -20dB."
+   },
+   "numbers": {
+    "final_seconds": 20.78,
+    "cuts": 19,
+    "cuts_per_minute": 55,
+    "output_speed": 1.25,
+    "sentence_gap_seconds": 0.01,
+    "inner_pause_cut_over_seconds": 0.05,
+    "onset_keep_seconds": 0.05,
+    "longest_silence_seconds": 0.115,
+    "hook_seconds": [
+     2.7,
+     2.9
+    ],
+    "crowd_shot_seconds": [
+     2.9,
+     5.1
+    ],
+    "scene_audio_db": -20,
+    "face_retouch_ratio": 0.55,
+    "caption_chars_max": 10,
+    "cover_frames": 3,
+    "final_loudness_lufs": -9.8,
+    "drive_upload_limit_mb": 7
+   },
+   "steps": [
+    {
+     "id": "brief",
+     "title": "요청 확인",
+     "do": [
+      "섹션 구성(후킹 → 초대·현장 → 무대 라인업 → 기대작 → 필수 마무리 멘트)과 꼭 넣을 출연진·무대를 받는다.",
+      "필수 멘트는 글자 하나 바꾸지 않는다(예: 'tvN과 놀고 내년에 또 보자! 즐거움엔 tvN').",
+      "표지용 사진과 제목(예: '롯데월드 통대관')을 미리 물어본다. 사용자는 맨 앞 3프레임에 표지를 붙인다.",
+      "장면 컷과 나레이션 컷을 따로 낸다. 사용자는 나레이션 시간 기준으로 장면을 맞춘다."
+     ]
+    },
+    {
+     "id": "narration",
+     "title": "나레이션 컷",
+     "do": [
+      "셀카 원본을 받아쓰고, 같은 문장을 여러 번 말했으면 마지막으로 깨끗하게 말한 테이크만 남긴다.",
+      "요청으로 뺀 말(예: '놀라운 토요일' → '놀토'만)은 그 테이크를 통째로 뺀다.",
+      "문장 사이 쉼 0.01초, 문장 안 쉼은 0.05초만 넘어도 자르되 다음 단어 앞 0.05초는 남겨 약한 첫 자음('ㄴ' 등)을 살린다.",
+      "자른 틈은 같은 원본의 룸톤으로 채우고, 끝에는 0.3초만 남긴다.",
+      "노이즈 제거(highpass 70Hz + afftdn) 후 배속한다. 배속 소리는 atempo(좌우 같은 녹음은 모노로 한 번). Rubber Band는 사용자 귀에 기계음이다."
+     ]
+    },
+    {
+     "id": "speed",
+     "title": "배속",
+     "do": [
+      "나레이션 약 1.25배. 1.3배는 무음을 다 빼면 너무 빠르다.",
+      "장면 컷 길이는 배속한 나레이션 길이와 프레임 단위로 똑같이 맞춘다."
+     ]
+    },
+    {
+     "id": "hook",
+     "title": "후킹 (0~3초)",
+     "do": [
+      "본인이 받은 소품(웰컴백 등)을 들고 말하는 셀카. 나레이션과 같은 원본 구간을 같은 배속으로 써서 입모양을 맞춘다.",
+      "전면 카메라 원본은 좌우반전한다.",
+      "얼굴 피부만 잡티를 50~60% 줄인다(눈·입·머리카락·소품은 그대로).",
+      "후킹 구간은 장면 현장음을 넣지 않는다(나레이션과 같은 목소리라 겹침)."
+     ]
+    },
+    {
+     "id": "contrast",
+     "title": "인파 → 빈 장면",
+     "do": [
+      "후킹 바로 뒤(약 3~5초)는 사람이 많은 선명한 현장 장면.",
+      "바로 다음 컷은 사람이 없는 장면(손목밴드, 빈 무대 등)으로 대비한다.",
+      "카메라가 도는(패닝) 장면은 회전이 끝날 때까지 넣는다. 길면 그 구간만 배속(예: 2배)해서 자리에 맞춘다."
+     ]
+    },
+    {
+     "id": "scenes",
+     "title": "장면 고르기",
+     "do": [
+      "나레이션에 나오는 장소·무대·출연진·받은 물건을 그 말이 나올 때 보여준다. 컷 경계는 나레이션 단어 경계.",
+      "사람은 얼굴로 판별하지 않고 화면 글자·전광판 문구·MC 멘트로 장면을 찾는다.",
+      "흔들리거나 흐린 컷은 쓰지 않는다. 선명도(라플라시안)와 흔들림 점수로 가장 선명한 구간을 고른다.",
+      "마지막은 단체·엔딩 무대."
+     ]
+    },
+    {
+     "id": "audio",
+     "title": "장면 소리",
+     "do": [
+      "장면 영상 현장음은 -20dB로 줄이고 노이즈 제거(highpass 80Hz + afftdn), 컷마다 10ms 페이드.",
+      "완전 무음은 어색하다. 합본은 나레이션 + 현장음 섞기."
+     ]
+    },
+    {
+     "id": "captions",
+     "title": "자막",
+     "do": [
+      "중간 꾸밈 자막·효과음은 넣지 않는다.",
+      "SRT는 실제로 말한 대로, 띄어쓰기 포함 10자 이내 한 줄. 문장 시작은 컷 경계에 맞춘다.",
+      "사용자는 SRT를 화면 가운데 흰 글씨로 굽는다."
+     ]
+    },
+    {
+     "id": "deliver",
+     "title": "전달",
+     "do": [
+      "드라이브 원본 폴더 안에 버전 폴더(예: '편집본_v6')를 만들어 넣는다. 묻지 않고 바로 올린다.",
+      "커넥터 한도 약 7MB: 큰 영상은 7MB 아래 미리보기본을 올리고, 원본 화질은 대화로 보낸다.",
+      "장면 컷, 나레이션(배속·원속), 합본, SRT, 컷편집표를 함께 낸다. 저장소에도 커밋한다."
+     ]
+    }
+   ],
+   "checklist": [
+    "필수 멘트가 글자 그대로 들어갔다",
+    "후킹이 소품 든 셀카이고 입모양이 맞는다(좌우반전·얼굴 보정)",
+    "후킹 뒤 사람 많은 선명한 장면 → 바로 사람 없는 장면",
+    "패닝 장면이 중간에 끊기지 않았다",
+    "흔들리거나 흐린 컷이 없다",
+    "문장 사이·안 쉼이 0.01초이고 단어 첫소리가 잘리지 않았다",
+    "배속 소리에 기계음이 없다",
+    "장면 현장음이 -20dB로 깔려 있다",
+    "SRT가 실제 발음대로, 줄마다 10자 이내다",
+    "장면 컷 길이 = 나레이션 길이(프레임 수 확인)",
+    "드라이브 버전 폴더에 올렸다"
+   ]
+  }
+ },
+ "superseded": [
+  {
+   "item": "전체 배속",
+   "old": "1.3배, 말 많은 다품목은 1.4배",
+   "now": "완성본 전체 1.3배 한 번만",
+   "why": "\"말이 너무 빨라서 1.3배로\"",
+   "since": "2026-12-22"
+  },
+  {
+   "item": "배속 거는 곳",
+   "old": "항상 캡컷",
+   "now": "앱의 '최종 속도' 1.3배 또는 캡컷, 둘 중 한 곳에서만",
+   "why": "두 번 걸면 1.69배가 된다",
+   "since": "2026-12-22"
+  },
+  {
+   "item": "자막 길이",
+   "old": "2~3어절, 4~9글자",
+   "now": "1~2어절, 7글자 안팎, 최대 12글자",
+   "why": "귀멸의칼날 최종본 자막 99개 실측",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "자막 바뀌는 때",
+   "old": "0.5~0.6초마다",
+   "now": "말이 시작할 때, 0.15초 안에 컷이 있으면 컷과 같은 프레임",
+   "why": "같은 실측",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "문장 사이 쉼",
+   "old": "0.45초 넘으면 0.3초로",
+   "now": "0.01초 (문장 안은 0.15초까지)",
+   "why": "\"문장 끊을 때 0.01초\"",
+   "since": "2026-12-21"
+  },
+  {
+   "item": "후킹 길이",
+   "old": "0~10초 나레이션",
+   "now": "3~5초",
+   "why": "\"3~5초면 끝날 걸 8초\"",
+   "since": "2026-12-21"
+  },
+  {
+   "item": "첫 10초 후녹음 나레이션",
+   "old": "항상",
+   "now": "콘티나 지침에 \"후 나레이션\"이라고 적은 영상만",
+   "why": "\"이게 때에 따라 달라\"",
+   "since": "2026-11-23"
+  },
+  {
+   "item": "맛 평가 화면",
+   "old": "얼굴 그대로",
+   "now": "맛 평가 소리 아래 단면·먹는 컷",
+   "why": "귀멸의칼날 최종본",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "먹방 장면",
+   "old": "반쪽 다 먹는 장면을 통째로",
+   "now": "맛 평가 소리 아래 짧은 컷으로(평균 0.9초)",
+   "why": "282초 → 직접 줄이신 최종본 55.9초",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "겹친 단면",
+   "old": "소리 없이 2초",
+   "now": "맛 평가 첫마디 아래 0.4~0.7초",
+   "why": "귀멸의칼날 최종본",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "봉지 뜯는 장면",
+   "old": "개봉 장면 필수",
+   "now": "봉지 제품은 빼고, 칸 뜯기형만 필수",
+   "why": "\"뜯는 장면 넣지 마\"",
+   "since": "2026-12-22"
+  },
+  {
+   "item": "마무리",
+   "old": "1위 → 댓글 질문",
+   "now": "1픽 → 댓글 질문 → 구독·팔로우 한마디",
+   "why": "귀멸의칼날 최종본",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "목표 길이",
+   "old": "59~70초",
+   "now": "봉지 제품 45~60초, 상자 비교 60~70초, 칸 뜯기 55~62초. 콘티에 목표가 있으면 그 값",
+   "why": "최종본 55.9초",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "컷 길이",
+   "old": "0.8~1.3초",
+   "now": "1초 안팎. 봉지 제품형은 중앙값 0.6초",
+   "why": "61개 실측 1.0초, 최종본 0.6초",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "배속 소리",
+   "old": "Rubber Band",
+   "now": "atempo, 좌우 같은 녹음은 모노로 한 번",
+   "why": "\"기계음 들린다\", \"C 버전은 멀쩡한데\"",
+   "since": "2026-12-22"
+  },
+  {
+   "item": "중복 말 정리",
+   "old": "쉼만 줄이기",
+   "now": "0.01초 조각 받아쓰기로 중복·더듬·다시 찍은 테이크 제거",
+   "why": "\"말 중복이 많다\", \"0.01초 간격으로 분석\"",
+   "since": "2026-12-21"
+  },
+  {
+   "item": "제품 이름 장면",
+   "old": "개봉 장면 위에 이름 소리",
+   "now": "봉지를 들고 말하는 원래 장면",
+   "why": "\"빵봉지 들고 말하는 장면 그대로\"",
+   "since": "2026-12-22"
+  },
+  {
+   "item": "대사 없는 먹는 장면",
+   "old": "1.5초 이상 따로 넣기",
+   "now": "따로 두지 않고 맛 평가 소리 아래에 깔기",
+   "why": "귀멸의칼날 최종본",
+   "since": "2026-12-23"
+  },
+  {
+   "item": "화면·소리 싱크",
+   "old": "컷마다 화면이 올림돼 최대 0.52초 밀림",
+   "now": "한 프레임(0.033초) 안",
+   "why": "\"말하는 장면 영상 싱크 자체가 밀려있어\"",
+   "since": "2026-12-23"
+  }
+ ],
+ "needs_confirmation": [
+  {
+   "item": "강조 자막 색",
+   "found": "12/14 기록은 빨간 글씨(#FF0000), 12/15 기록은 빨간 바탕 글씨로 서로 달라요. 1123 완성본을 다시 보니 가격(\"4,800원이라\")도 흰색이고 빨간 강조가 없었어요.",
+   "using_for_now": "기본은 흰색으로 두고, 강조가 꼭 필요할 때만 빨간 글씨 3번까지"
+  },
+  {
+   "item": "캡컷 마무리 값",
+   "found": "폰트, 효과음, 색보정, 뷰티 값은 1116·1123·1210 캡컷 파일에서 읽었어요. 귀멸의칼날 최종본의 캡컷 값은 읽은 기록이 없어요.",
+   "using_for_now": "12/14에 읽은 값을 그대로 사용"
+  },
+  {
+   "item": "구독·팔로우 한마디",
+   "found": "귀멸의칼날 최종본에만 나왔어요. 채널 공통 규칙에는 \"끝은 시청자 질문\"까지만 있어요.",
+   "using_for_now": "봉지 제품형에는 넣고, 나머지는 댓글 질문으로 끝"
+  },
+  {
+   "item": "칸 뜯기형의 새 자막·쉼 기준",
+   "found": "12/23 기준(1~2어절, 문장 사이 0.01초)으로 만든 칸 뜯기 영상은 아직 없어요.",
+   "using_for_now": "새 기준을 같이 적용"
+  }
+ ],
+ "app": {
+  "name": "이요링 스튜디오 (IyoringCutStudio)",
+  "repo": "https://github.com/CHOOMINSEON/iyo_u_u",
+  "download": "https://github.com/CHOOMINSEON/iyo_u_u/releases/latest",
+  "checked_release": "desktop-windows-4e40148f (2026-12-24)",
+  "auto": [
+   "제품별로 묶기, 시식 순서 유지",
+   "다시 말한 앞부분·더듬음 빼기, 문장 사이 0.01초",
+   "봉지 들고 이름 말하는 장면 고르기, 뜯는 장면 빼기",
+   "맛 평가 아래에 겹친 단면과 먹는 컷 깔기",
+   "1~2어절 자막 만들기, 말 시작과 컷에 맞추기",
+   "화면·소리 밀림 없이 1.3배속으로 내보내기, -14 LUFS",
+   "콘티의 제품 이름으로 자막 이름 고치기"
+  ],
+  "manual_in_app": [
+   "후킹 소리 아래 제품·단면 컷 깔기(0.3~0.7초씩)",
+   "천천히 찢는 장면 슬로우(약 0.56배)",
+   "더 맛있어 보이는 한입으로 바꾸기",
+   "자막의 고유명사·숫자 고치기",
+   "칸 뜯기형 구성(전용 작업 순서가 없음)"
+  ],
+  "manual_in_capcut": [
+   "자막 폰트와 스타일",
+   "효과음·BGM",
+   "색보정·뷰티",
+   "줌",
+   "첫 후킹 나레이션 녹음(필요한 영상만)"
+  ],
+  "open_items": [
+   "콘티 첫 줄과 마지막 질문을 길이 때문에 빼지 않게 하는 수정(PR 31)은 아직 앱에 안 들어갔고, 지금 코드와 충돌한다. 자동 편집 뒤 두 줄이 있는지 직접 확인한다.",
+   "편집 화면 미리보기에서 배속하면 기계음이 날 수 있다. 소리는 내보낸 파일로 확인한다.",
+   "붕어빵 폴더의 edit.py는 원본을 한 개만 받는다. 소리 없는 먹방 컷을 따로 붙이지 못한다.",
+   "행사 브이로그(event) 자동 편집은 아직 앱에 없다. 브랜치 claude/beautiful-bardeen-y6tl3q에만 있다.",
+   "12/14 정리본(PR 32)은 열려 있지만 이 통합본으로 대체됐다."
+  ],
+  "auto_vs_manual_type2": [
+   {
+    "step": "콘티",
+    "auto": "콘티의 '목표 N초'를 길이로 씀, 제품 이름으로 인식 오류 교정",
+    "manual": "콘티 붙여 넣기, [확보 필요] 확인"
+   },
+   {
+    "step": "순서·묶기",
+    "auto": "제품별로 묶기, 시식 순서 유지",
+    "manual": "콘티 순서와 다르면 끌어 옮기기"
+   },
+   {
+    "step": "이름",
+    "auto": "봉지 들고 말하는 원래 장면 그대로(여러 번 말했으면 포장이 잘 보이는 쪽), 뜯는(개봉) 장면 빼기",
+    "manual": "이름 장면이 맞는지 확인"
+   },
+   {
+    "step": "단면",
+    "auto": "두 쪽 겹친 단면을 맛 평가 첫마디 아래에 0.8초(1.3배속 뒤 0.6초)",
+    "manual": "단면이 잘 보이는 순간인지 확인, 천천히 찢는 장면 슬로우"
+   },
+   {
+    "step": "먹방",
+    "auto": "제품마다 '먹기' 장면이 모인 구간(첫 입~마지막 입)에서 컷을 고르게 골라 맛 평가 소리 아래에 촬영 순서대로. 말없는 먹방은 따로 넣지 않음",
+    "manual": "더 맛있어 보이는 한입으로 바꾸기"
+   },
+   {
+    "step": "후킹",
+    "auto": "첫 질문 한 문장 + 제품 이름 전 마지막 한 문장",
+    "manual": "후킹이 약하면 다른 문장으로 바꾸기"
+   },
+   {
+    "step": "대사",
+    "auto": "이름·점수·총평은 말하는 원래 장면. 멈췄다 이어 말한 문장은 붙이고, 다시 말한 앞부분은 뺌. 제품마다 먹어 본 소감 하나는 남김",
+    "manual": "후킹 소리 아래 제품 컷 깔기"
+   },
+   {
+    "step": "무음",
+    "auto": "문장 사이 소리 끝 + 0.01초, 문장 안 쉼은 약 0.15초만. 컷도 0.01초 단위로 저장(전에는 프레임에 맞춰 늘려 쉼이 최대 0.06초 되살아남)",
+    "manual": "남은 쉼은 Q·W·간격 채우기로"
+   },
+   {
+    "step": "싱크",
+    "auto": "화면 프레임을 타임라인 누적 시각으로 나눠 밀림이 쌓이지 않음. 어긋나면 내보내기를 멈추고 알림",
+    "manual": "뒤쪽 얼굴 컷 확인"
+   },
+   {
+    "step": "좌우반전",
+    "auto": "지침에 \"좌우반전: 예\"라고 적으면 전체에 적용",
+    "manual": "도구 줄의 ⇋ 좌우반전"
+   },
+   {
+    "step": "속도",
+    "auto": "프로젝트 최종 속도 1.3배 한 번(소리는 atempo)",
+    "manual": "미리보기 속도는 렌더와 다를 수 있음"
+   },
+   {
+    "step": "자막·소리",
+    "auto": "들리는 소리로 1~2어절 자막 생성, 말 시작·컷에 맞춤, −14 LUFS",
+    "manual": "고유명사 교정"
+   }
+  ],
+  "auto_note": "2번 유형 자동 동작은 기본 지침의 \"귀멸의칼날 5종 최종본에서 확정한 방식\" 문장이 있을 때만 켜진다. 예전 지침 문장을 쓰면 예전 방식으로 동작한다. 단면·먹기 장면은 시각 모델이 고르므로 결과를 보고 고친다."
+ },
+ "work_style": [
+  "답은 한국어로. 배포하기 전에 저화질 예시 영상을 먼저 보여 준다.",
+  "\"배포해줘\"는 기본 브랜치에 합쳐 Windows 빌드를 돌리라는 뜻이다. 빌드가 끝나면 바로 다운로드 링크를 알리고, Downloads 폴더에 받아 압축까지 푼다.",
+  "예시는 반드시 실제 원본으로 만든다. 예전 미리보기 조각을 이어 붙이지 않는다.",
+  "하나를 고칠 때 전에 고친 것이 되돌아가지 않았는지 같이 확인한다(먹는 장면 수, 중복 장면, 후킹 순서).",
+  "편집 중인 프로젝트를 덮어쓰지 않는다. 시험은 복사본으로 하고, 새 이름으로 저장한다.",
+  "레퍼런스를 받으면 눈대중이 아니라 길이, 무음, 후킹, 제품당 시간을 실제로 잰다.",
+  "Claude로 자동 편집할 때는 토큰을 아낀다. 영상을 직접 보지 않고 자막 텍스트, 장면 전환 시각, 컨택트 시트만 본다.",
+  "확인한 것과 못 한 것을 나눠서 말한다.",
+  "고친 기능은 영상 구간 하나·소리 조각 하나·여러 개·섞어 고르기·단축키·되돌리기까지 실제 클릭으로 시험하고, 최종 내보내기의 MP4 길이와 SRT까지 확인한다. \"시험 안 했어요\"로 보고하지 않는다.",
+  "요청한 앱 수정은 codex/free-test-package에 푸시하고, 빌드가 끝나면 스튜디오를 재시작한다.",
+  "드라이브 업로드(안 쓴 영상 포함)·힉스필드 생성·편집은 묻지 않고 진행하고, 끝나면 쓴 크레딧과 함께 알린다. 삭제·외부 공유·결제는 먼저 묻는다.",
+  "결과물은 구글 드라이브 원본 폴더 안 버전 폴더(예: 편집본_v6)에 넣는다. 커넥터 한도가 약 7MB라 큰 영상은 미리보기본을 올리고 원본 화질은 대화로 보낸다.",
+  "직접 완성한 최종본을 받으면 마지막 버전과 프레임·소리로 대조해 규칙을 고친다."
+ ],
+ "projects": [
+  {
+   "id": "gs25_1116",
+   "title": "1116 GS25 찹쌀떡 5종",
+   "account": "iyoring_review",
+   "type": "product_mukbang",
+   "dates": "2026-11 (영상 이름 1116)",
+   "final": "69.3초",
+   "key_rules": [
+    "상자 제품 비교 기준"
+   ]
+  },
+  {
+   "id": "ghana_1123",
+   "title": "1123 가나 프리미엄 4종",
+   "account": "iyoring_review",
+   "type": "product_mukbang",
+   "dates": "2026-11 (영상 이름 1123)",
+   "final": "62.6초",
+   "key_rules": [
+    "상자 제품 비교 기준",
+    "캡컷 마무리 값 기준"
+   ]
+  },
+  {
+   "id": "lilo_1206",
+   "title": "1206 릴로&스티치",
+   "account": "iyo_archive",
+   "type": "commentary",
+   "dates": "2026-12-07~08",
+   "final": "자료 18컷, 효과음 14개",
+   "key_rules": [
+    "영화 리뷰 기준 영상"
+   ]
+  },
+  {
+   "id": "pongsindang_1210",
+   "title": "1210 퐁신당 어드벤트 12칸",
+   "account": "iyoring_review",
+   "type": "numbered_boxes",
+   "dates": "2026-12-10",
+   "final": "59.1초",
+   "key_rules": [
+    "칸 뜯기 기준"
+   ]
+  },
+  {
+   "id": "swapped_1214",
+   "title": "1212/1214 뒤바뀐 친구들의 신비한 모험",
+   "account": "iyo_archive",
+   "type": "commentary",
+   "dates": "2026-12-14",
+   "final": "완성본 + 분리본",
+   "key_rules": [
+    "자막 스타일·컷 밀도·검은 줄·분리본"
+   ]
+  },
+  {
+   "id": "isaac_1215",
+   "title": "1215 이삭 (이삭토스트 3종)",
+   "type": "product_mukbang",
+   "dates": "2026-12-15",
+   "final": "사용자가 41.6초 → 34.6초로 다시 자름",
+   "key_rules": [
+    "무음 0(쉼 0.15초 이하)",
+    "화면이 어색하면 소리만 떼어 먹는 장면 위에"
+   ],
+   "account": "iyoring_review"
+  },
+  {
+   "id": "bungeoppang_3",
+   "title": "붕어빵 3종 (오뚜기·비비고·밀클레버)",
+   "type": "product_mukbang",
+   "dates": "2026-12-16~19",
+   "final": "사용자가 직접 마무리한 v6(65구간, 대사 소리 조각 22개)",
+   "key_rules": [
+    "콘티 먼저",
+    "제품마다 들고 소개, 최소 10초",
+    "반갈 슬로우 약 0.56×",
+    "AI 목소리 금지, 빈 대사는 직접 녹음",
+    "자막 가운데 한 줄",
+    "-14 LUFS"
+   ],
+   "account": "iyoring_review",
+   "note": "반갈 슬로우 0.56배와 제품당 최소 10초(3개 이하)는 지금도 유효"
+  },
+  {
+   "id": "shinchan_1218",
+   "title": "1218 짱구 요괴 바캉스",
+   "account": "iyo_archive",
+   "type": "commentary",
+   "dates": "2026-12-18",
+   "final": "46조각 컷편집, 완성본·분리본·커버 2장",
+   "key_rules": [
+    "원본 컷편집·말끝 보존"
+   ]
+  },
+  {
+   "id": "tvn20_lotteworld",
+   "title": "tvN 20주년 롯데월드 통대관 행사 브이로그",
+   "type": "event",
+   "dates": "2026-12-19~20",
+   "final": "사용자가 캡컷에서 완성(20.78초): v6 18컷 그대로 + 표지 3프레임·자막 굽기·약 1.25배·-9.8 LUFS",
+   "key_rules": [
+    "셀카 후킹(소품 들고, 좌우반전, 잡티 55%)",
+    "인파 → 빈 장면 대비",
+    "무음 0.01초, 첫 자음 보호",
+    "현장음 -20dB + 노이즈 제거",
+    "패닝은 끝까지",
+    "자막 실제 발음대로 10자 이내"
+   ],
+   "versions": [
+    {
+     "version": "v1",
+     "date": "2026-12-19",
+     "request": "tvN 20주년 롯데월드 통대관 숏폼 9:16, 약 30초, 광고 느낌 없이 담백한 브이로그, 섹션 ①~⑤, 마지막 멘트 'tvN과 놀고 내년에 또 보자! 즐거움엔 tvN' 글자 그대로, 자막 10자 이내, 더듬·NG·무음 컷, 장면 컷과 나레이션 컷 따로"
+    },
+    {
+     "version": "v1",
+     "date": "2026-12-19",
+     "request": "업로드 동기화 중이니 없는 장면은 두고 편집, 실제로는 나레이션 컷 시간 기준으로 장면 넣을 것"
+    },
+    {
+     "version": "v2",
+     "date": "2026-12-19",
+     "request": "'놀라운 토요일' 삭제하고 '놀토'만, 배속 기계음 개선, 후킹은 내가 웰컴백 들고 말하는 화면, 중간 자막 전부 빼기"
+    },
+    {
+     "version": "v3",
+     "date": "2026-12-19",
+     "request": "무음 0.1초 간격으로 삭제, 초반 흔들리거나 흐린 장면을 선명한 영상으로, 나레이션 고려해서 컷 바꾸는 것 맞는지"
+    },
+    {
+     "version": "v4",
+     "date": "2026-12-19",
+     "request": "무음 0.01초로, 3~5초에 사람 많은 선명한 롯데월드 장면(후킹)"
+    },
+    {
+     "version": "v5",
+     "date": "2026-12-19",
+     "request": "인파 바로 다음은 사람 없는 장면으로 연결, 'tvN 앰배서더로 초대받아'에 인파 → 바로 다음 tvN 관련 장면, 배속 1.2배(무음 빼니 너무 빠름)"
+    },
+    {
+     "version": "v6",
+     "date": "2026-12-20",
+     "request": "후킹 얼굴 잡티 50~60% 제거, 회전목마 오른쪽→왼쪽 끝까지(중간에 끊지 말 것), 5초 즐거움 체크인 포토부스 대신 손목 흔드는 장면, 장면 오디오 -20dB + 노이즈 제거(완전 무음은 어색), 선명한 장면"
+    },
+    {
+     "version": "v6",
+     "date": "2026-12-20",
+     "request": "커밋, 결과물은 G드라이브 폴더에, 나레이션 합치기(원본 왜 못 올려?), SRT, SRT를 말한 대로"
+    },
+    {
+     "version": "final",
+     "date": "2026-12-20",
+     "request": "최종본(20.78초) 기준 MD·JSON 워크플로우 정리, 저장소 업데이트·학습, 코드에도 반영(자동 편집 '행사 브이로그' 유형)"
+    },
+    {
+     "version": "summary",
+     "date": "2026-12-24",
+     "request": "지금까지 요청한 것 MD·JSON 워크플로우 총정리, 다운로드 가능하게"
+    }
+   ],
+   "account": "iyoring_review"
+  },
+  {
+   "id": "kimetsu_5",
+   "title": "귀멸의칼날 5종 (젠이츠·탄지로·네즈코·카이가쿠·아카자)",
+   "type": "product_mukbang",
+   "dates": "2026-12-21~23",
+   "final": "사용자가 캡컷에서 완성(55.9초) vs v4.8(282초)",
+   "key_rules": [
+    "후킹 3~5초",
+    "문장 사이 0.01초",
+    "완성본 전체 1.3배 한 번, atempo(모노)",
+    "맛 평가 소리 아래 단면 0.4~0.7초 → 먹는 컷 0.4~2초",
+    "입모양 싱크 한 프레임(0.033초) 안",
+    "자막 1~2어절",
+    "끝: 1픽 → 댓글 질문 → 구독"
+   ],
+   "account": "iyoring_review"
+  },
+  {
+   "id": "gumiho_1224",
+   "title": "1224 구미호뎐: 연의 시작",
+   "account": "iyo_archive",
+   "type": "commentary",
+   "dates": "2026-12-23~24",
+   "final": "66.30초 완성본·분리본·커버",
+   "key_rules": [
+    "자료 소리 13.5 LU·무음 정리·타이코·커버 폰트"
+   ]
+  }
+ ],
+ "project_details": {
+  "tvn20_lotteworld": {
+   "project": "tvN 20주년 롯데월드 통대관 브이로그 숏폼",
+   "account": "이요링 (푸드 리뷰 계정, 행사·현장 체험 브이로그)",
+   "date": "2026-12-20",
+   "format": {
+    "ratio": "9:16",
+    "work_res": "1080x1920",
+    "final_res_by_user": "2160x3840",
+    "fps": 30
+   },
+   "inputs": {
+    "narration_source": "20261220_024642.mp4 (셀카 녹화 190초, 전면 카메라라 좌우반전 필요)",
+    "scene_sources": "행사 촬영 클립 약 45개(약 18GB) + 사진 8장",
+    "script_sections": [
+     "① 후킹 + 웰컴백",
+     "② 초대·현장",
+     "③ 무대 라인업(MC 붐, 기프트, 놀토, izna)",
+     "④ 2027 기대작(하트비트)",
+     "⑤ 필수 마무리 'tvN과 놀고 내년에 또 보자! 즐거움엔 tvN'"
+    ]
+   },
+   "tools": {
+    "asr": "faster-whisper medium, CPU int8 (HF_HUB_DISABLE_XET=1, 오디오는 ffmpeg로 numpy 디코딩해서 전달)",
+    "time_stretch": "rubberband-cli 3.3 R3 엔진 (rubberband -3 -T 배속) — 지금은 atempo를 쓴다",
+    "denoise": "ffmpeg highpass=f=70 + afftdn=nr=8:nf=-45:tn=1",
+    "loudness": "ffmpeg loudnorm I=-16 TP=-1.5 LRA=11",
+    "sharpness": "270x480 흑백 10fps 라플라시안 분산 + 프레임 차이(흔들림) → 창 점수 mean(sharp)/(1+mean(motion)/8)",
+    "pan_detect": "OpenCV phaseCorrelate 프레임 간 x 이동 누적",
+    "face_retouch": "OpenCV 4 Haar 얼굴 검출 → 타원 마스크 × YCrCb 피부색 마스크 → bilateral 2회 → 55% 섞기",
+    "scene_id_rule": "얼굴로 사람을 판별하지 않고 화면 글자·MC 멘트·전광판 문구로 장면을 찾음"
+   },
+   "pipeline": [
+    {
+     "step": 1,
+     "name": "원본 수집",
+     "do": "드라이브 폴더 파일 목록 → drive.usercontent.google.com 직접 다운로드"
+    },
+    {
+     "step": 2,
+     "name": "나레이션 받아쓰기",
+     "do": "whisper + 10ms RMS 음량 곡선, 같은 문장 여러 테이크 중 마지막 깨끗한 테이크 선택"
+    },
+    {
+     "step": 3,
+     "name": "나레이션 컷",
+     "do": "문장 조각 이어 붙이기",
+     "params": {
+      "gap_between_sentences_s": 0.01,
+      "cut_internal_pause_over_s": 0.08,
+      "silence_threshold": "max(p15+6, p95-32) dB",
+      "edge_protect": "경계는 threshold-8dB까지 살려 첫 자음 보호",
+      "fade_ms": 4,
+      "gap_fill": "룸톤(원본 188.6~190.1초)",
+      "end_tail_s": 0.3
+     }
+    },
+    {
+     "step": 4,
+     "name": "나레이션 음질",
+     "do": "노이즈 제거 → R3 배속 → loudnorm",
+     "params": {
+      "speed": 1.2
+     }
+    },
+    {
+     "step": 5,
+     "name": "장면 목록",
+     "do": "컨택트 시트로 장면 확인, 나레이션 단어 경계 = 컷 경계"
+    },
+    {
+     "step": 6,
+     "name": "선명한 구간 고르기",
+     "do": "후보 클립의 선명도·흔들림 점수로 최적 시작점 선택"
+    },
+    {
+     "step": 7,
+     "name": "장면 컷 렌더",
+     "do": "컷마다 정확한 프레임 수로 렌더(-frames:v) → concat",
+     "params": {
+      "crf_shot": 18,
+      "crf_concat": 20
+     }
+    },
+    {
+     "step": 8,
+     "name": "후킹 셀카",
+     "do": "나레이션과 같은 원본 구간을 같은 배속으로 → 입모양 일치, hflip, 얼굴 잡티 55% 보정, 소리 없음"
+    },
+    {
+     "step": 9,
+     "name": "현장음",
+     "do": "장면 원본 소리 -20dB + highpass 80 + afftdn, 컷마다 10ms 페이드, 후킹 구간은 무음"
+    },
+    {
+     "step": 10,
+     "name": "합본",
+     "do": "현장음 + 나레이션 amix(normalize=0) + alimiter 0.89 → 약 -15 LUFS"
+    },
+    {
+     "step": 11,
+     "name": "자막 SRT",
+     "do": "10자 이내 31줄, 문장 시작은 컷 경계에 고정, 문장 안은 글자 수 비율 배분, 문구는 실제 발음대로"
+    },
+    {
+     "step": 12,
+     "name": "검증",
+     "do": "합본 받아쓰기, silencedetect(-40dB/0.05초), 프레임 수 = 나레이션 길이, 컨택트 시트"
+    },
+    {
+     "step": 13,
+     "name": "전달",
+     "do": "대화로 파일 전송 + 드라이브 '편집본_v6' 폴더(커넥터 한도 약 7MB → 큰 영상은 미리보기 화질만) + git 커밋"
+    }
+   ],
+   "revisions": [
+    {
+     "v": 1,
+     "change": "첫 편집: 1.3배속 30초, 자막 SRT, 컷편집표"
+    },
+    {
+     "v": 2,
+     "change": "'놀라운 토요일' 테이크 삭제(놀토만), 배속 기계음 개선(R3), 후킹 = 내가 웰컴백 들고 말하는 셀카, 중간 자막 전부 제거"
+    },
+    {
+     "v": 3,
+     "change": "무음 0.1초로 정리, 흔들리고 흐린 초반 장면을 선명한 컷으로 교체, 컷을 나레이션 단어 경계에 맞춤"
+    },
+    {
+     "v": 4,
+     "change": "무음 0.01초, 3~5초에 사람 많은 롯데월드(회전목마) 장면"
+    },
+    {
+     "v": 5,
+     "change": "배속 1.3 → 1.2배(말이 너무 빠름), 인파 바로 다음 컷 = 사람 없는 tvN 장면"
+    },
+    {
+     "v": 6,
+     "change": "후킹 얼굴 잡티 55% 보정, 회전목마는 오른쪽→왼쪽 회전 전체(2배속), 5초 컷 = 손목밴드 손목 드는 장면, 현장음 -20dB+노이즈 제거, '놀토' 첫소리 보호"
+    },
+    {
+     "v": "final",
+     "change": "나레이션 합본 + SRT(실제 발음대로) → 사용자가 캡컷에서 최종본 완성"
+    }
+   ],
+   "user_final_vs_v6": {
+    "final_file": "1220 tvN 20주년 행사.mp4 (20.78초, 2160x3840, 30fps, 24Mbps)",
+    "cover_frame": "맨 앞 0.1초(3프레임)에 썸네일 컷: 가든스테이지 앞 셀카 사진 + 큰 흰 글씨 '롯데월드 통대관'",
+    "speed": "v6 전체를 약 1.045배 더 빠르게(21.7 → 20.68초 + 표지 0.1초). 나레이션 기준 약 1.25배",
+    "captions": "SRT를 영상에 구움: 흰 글씨+그림자, 화면 가운데, 한 줄",
+    "cut_changes": [
+     "없음: v6의 18컷 순서·구간을 그대로 씀(컷 경계가 모두 같은 비율로 당겨짐)"
+    ],
+    "measured": {
+     "cuts": "표지 포함 19컷 / 20.78초",
+     "longest_silence_s": 0.115,
+     "loudness_lufs": -9.8,
+     "lra": 2.2
+    },
+    "caption_edit": "SRT 한 줄만 '놀토 멤버들,' → '놀토 멤버들에'로 고침"
+   },
+   "learnings": [
+    "v6 컷 구성은 그대로 최종본이 됨 → 이번 방식(나레이션 단어 경계 컷 + 선명도 선택)이 맞음",
+    "행사 브이로그는 20초 안팎, 나레이션 1.2배(최종 약 1.25배)가 맞음. 1.3배는 무음까지 빼면 너무 빠름",
+    "무음은 0.01초까지 줄이되 단어 첫 자음(ㄴ·ㅁ 같은 약한 소리)은 경계 보호로 살림",
+    "후킹 1컷은 반드시 본인이 소품을 들고 말하는 셀카, 입모양이 맞게 나레이션과 같은 구간",
+    "후킹 다음 3~5초는 사람 많은 선명한 현장 장면 → 바로 다음은 사람 없는 장면으로 대비",
+    "카메라가 도는(패닝) 장면은 중간에 끊지 말고 회전 전체를 배속으로 넣음",
+    "흔들리거나 흐린 컷은 쓰지 않음(선명도 점수로 고름)",
+    "장면 영상에도 현장음을 -20dB로 깔고 노이즈 제거, 아예 무음이면 어색함",
+    "후킹 얼굴은 잡티 50~60% 보정",
+    "자막은 실제로 말한 대로, 10자 이내 한 줄, 가운데",
+    "사용자는 맨 앞에 3프레임짜리 썸네일 컷(큰 제목 글씨)을 붙임",
+    "결과물은 사용자 구글 드라이브 원본 폴더 안에 버전 폴더로 넣음",
+    "최종 음량은 캡컷에서 약 -10 LUFS까지 올림(채널 중앙값 -8.9와 비슷). 우리 합본 -15 LUFS는 작업용",
+    "사용자는 최종에서 전체를 약 1.05배 더 당김 → 다음엔 처음부터 약 1.25배로 제안"
+   ],
+   "outputs": {
+    "repo": "deliverables/tvn20_lotteworld/v6/ (scene_cut_v6.mp4, narration_v6_1.2x/1.0x.m4a, final_v6.mp4, final_v6.srt, 컷편집표_v6.md)",
+    "timeline_json": "deliverables/tvn20_lotteworld/final/timeline_v6.iyoring.json (컷 스튜디오 '편집 목록 불러오기'용)"
+   },
+   "note": "2026-12-20 작업 당시 기록. 지금 기준은 workflows.event(배속 1.25배, 문장 안 쉼 0.05초부터 자르기, 배속 소리 atempo). 구글 드라이브 링크는 공개 저장소라 뺐다. outputs의 파일은 브랜치 claude/beautiful-bardeen-y6tl3q에 있다."
+  }
+ },
+ "request_log": {
+  "editing": [
+   {
+    "date": "11/22",
+    "request": "음성 겹침과 무음 줄이기",
+    "result": "겹침 6곳 → 0곳, 말 시작을 실제 목소리에 맞춤",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "먹방 장면이 통째로 사라짐",
+    "result": "먹는 순간을 맛 평가마다 넣음",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "먹방만 넣으면 안 됨, 박스 들고 한 소개·비교 멘트도",
+    "result": "제품 소개와 구성 설명 보존",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "캡션이 말과 안 맞음, 정확도 높이기",
+    "result": "자막을 실제 목소리에 맞춤, 큰 인식 모델과 단어장",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "먹방은 지루하니 소감을 나레이션으로",
+    "result": "먹는 화면 위에 맛 소감 소리",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "완성본 1123을 보고 리뷰 패턴 학습",
+    "result": "1.3배속, 디테일컷, 의견 문장 우선",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "두 번씩 말하는 버그, 엉뚱한 장면",
+    "result": "마지막 테이크만, 말하는 제품 화면만",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "초반 후킹 나레이션은 캡컷 후작업",
+    "result": "\"후 나레이션\"이 적힌 영상만 첫 부분을 제품 컷으로 비워 둠",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "똑같은 장면이 두 번, 베스트컷으로",
+    "result": "중복 장면 금지, 제품마다 디테일컷 최대 3개",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "이번엔 먹방이 사라짐",
+    "result": "중복 제거에서 먹는 장면은 제외",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "자막에 \"먼저\"가 4번",
+    "result": "말 하나는 자막 한 번",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "콘티 대사를 참고, 없는 리액션도 넣기",
+    "result": "콘티로 이름 교정, 콘티 밖 멘트도 유지",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "말할 때는 무조건 화면을 보기, 나레이션은 먹을 때만",
+    "result": "필수 규칙으로 고정(12/23에 맛 평가 기준 추가)",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "더듬은 앞부분 삭제, 후킹 빼고 무음 삭제, 단어 중복 금지",
+    "result": "더듬음·중복 제거",
+    "status": "완료"
+   },
+   {
+    "date": "11/23",
+    "request": "끼워 둔 영상이 없음, 자연스럽게 넣기",
+    "result": "설명 줄을 같은 제품 컷으로 처음부터 끝까지 덮음",
+    "status": "완료"
+   },
+   {
+    "date": "12/9",
+    "request": "퐁신당: 무음, 버벅임, 끊긴 말 정리하고 다음 편집에도 반영",
+    "result": "영상은 고침. 앱 반영(PR 31)은 아직 합치지 않음",
+    "status": "일부"
+   },
+   {
+    "date": "12/10",
+    "request": "박스 칸 뜯는 장면, 베어 무는 장면, 단면, 맛별 리뷰",
+    "result": "12칸 모두 넣은 미리보기를 만들고 앱 프로젝트에 넣음. 최종본(59.1초)은 직접 완성",
+    "status": "완료"
+   },
+   {
+    "date": "12/10",
+    "request": "레퍼런스로 style.md와 edit.py 만들기(토큰 절약)",
+    "result": "13.8초 테스트까지. 원본을 하나만 받음",
+    "status": "일부"
+   },
+   {
+    "date": "12/14",
+    "request": "워크플로우 문서와 편집규칙 JSON",
+    "result": "푸드 리뷰 폴더와 PR 32. 이 파일이 최신판",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "\"1215 이삭\" 최종본: 무음이 많아서 다 쳐냈고, 화면이 이상하거나 잘리면 오디오만 추출해 붙임",
+    "result": "무음 0(쉼 0.15초 이하), 대사 소리는 먹는 화면 위에",
+    "status": "공통 규칙·2번 작업 순서에 반영, 자동 편집 쉼 기준 0.3초"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "7~12월 완성본으로 채널 스타일 학습",
+    "result": "후킹 문장, 끝은 시청자 질문, 컷 1초, 자막 가운데 2~4어절",
+    "status": "편집 가이드 5-2, `CHANNEL_STYLE`"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "붕어빵 편집 전에 기획 콘티 제공",
+    "result": "편집 전에 콘티부터 확인, 촬영 안 된 컷은 [확보 필요]",
+    "status": "2번 1단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "후킹 뒤 순서 1. 오뚜기 2. 비비고 3. 밀클레버",
+    "result": "콘티·사용자 순서대로 제품별로 묶기",
+    "status": "2번 4단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "오뚜기 10초는 나와야, 들고 소개 빠짐, 화면 휙휙",
+    "result": "제품마다 들고 소개, 최소 10초",
+    "status": "2번 5단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "반갈 후 먹방에 나레이션 못 넣으면 1~2초 이상",
+    "result": "대사 없는 먹는 장면은 1.5초 이상",
+    "status": "2번 5단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "비비고는 \"약간 십원빵 같기도 하고요\"부터 나레이션",
+    "result": "대사 시작점은 단어에 맞추기",
+    "status": "2번 7단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "밀클레버 반갈 단면 안 나옴, 리뷰가 후다닥 끝남",
+    "result": "단면 꼭 보이게, 평가 멘트까지 남기기",
+    "status": "2번 5단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "놓치는 장면 말고 반으로 가르는 장면을 천천히 찢기",
+    "result": "천천히 찢는 장면 슬로우(약 0.56×)",
+    "status": "2번 5단계(슬로우는 직접)"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "쫀득하게 찢고, 입에 들어가기 직전 베어 물고 몇 번 씹다가 또 바로 베어 물기",
+    "result": "먹방 리듬, 맛마다 반복",
+    "status": "2번 6단계(컷은 직접)"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "말하는 먹방 리뷰도 빼먹지 말기",
+    "result": "먹으면서 한 맛 평가 보존",
+    "status": "2번 6단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "레이어로 영상 겹치지 말고 오디오만 추출해 깔기",
+    "result": "영상 레이어 금지. 대사 소리 떼기는 귀멸의칼날부터 후킹·망가진 화면만",
+    "status": "2번 7단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "1.3배 / v6은 1.4×",
+    "result": "귀멸의칼날부터 완성본 전체 1.3배 한 번, 구간 배속이면 최종 속도는 원래 속도",
+    "status": "2번 11단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "AI 목소리 금지, 다른 제품 대사를 오뚜기 위에 깔지 말기, \"내가 녹음할게\"",
+    "result": "빈 대사는 녹음 대본 → 직접 녹음",
+    "status": "공통 규칙, 2번 9단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "자막은 항상 가운데, 한 문장만",
+    "result": "가운데 한 줄",
+    "status": "2번 12단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "음질이 예전보다 떨어짐",
+    "result": "고품질 배속, 압축 한 번, −14 LUFS",
+    "status": "2026-12-19 적용"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "귀멸의칼날 5종: 0.01초 무음 컷, 더듬·중복 제거, 가장 좋은 테이크",
+    "result": "0.01초 조각 받아쓰기로 중복 확인, 받침 끊김은 중복 아님",
+    "status": "2번 8단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "귀멸의칼날 순서 젠이츠 → 탄지로 → 네즈코 → 카이가쿠 → 아카자, 1픽 + 댓글 CTA, 보고(배속 전후 길이·타임코드·테이크)",
+    "result": "콘티 순서, 끝은 1픽 + 댓글 질문",
+    "status": "2번 1·4단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "레퍼런스 쇼츠 4편처럼, \"딥리서치 했어?\"",
+    "result": "레퍼런스 실측: 말 91~94%, 무음 중간값 0.02~0.03초, 후킹 1.8~4.3초, 제품당 10~12초",
+    "status": "2번 1단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "후킹 8초 → 3~5초",
+    "result": "후킹 3~5초",
+    "status": "2번 3단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "말 사이 공백 0.01초(단어 사이는 괜찮고 문장 끊을 때)",
+    "result": "문장 사이 0.01초, 문장 안 0.15초 이하",
+    "status": "2번 8단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "기계음 → \"원인 알아내고 완벽하게 고쳐야지\" → \"C 버전은 멀쩡한데?\"",
+    "result": "atempo, 좌우 같은 녹음은 모노로 한 번 늘이기",
+    "status": "2026-12-22 프로그램 반영"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "말이 너무 빨라서 1.3배",
+    "result": "완성본 전체 1.3배 한 번",
+    "status": "2번 11단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "먹방 장면이 사라짐 → 더 길게 → 반쪽 다 먹는 장면 다",
+    "result": "(12-23 최종본에서 바뀜) 먹는 컷을 맛 평가 소리 아래에 촬영 순서대로",
+    "status": "2번 6단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "\"생각보다 안 뻑뻑하고요\"·\"살짝 뻑뻑한 감은\" 오디오 추출하지 말고 말하는 장면에",
+    "result": "(12-23 최종본에서 바뀜) 이름·점수·총평만 얼굴, 맛 평가 아래에는 먹는 컷",
+    "status": "2번 7단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "빵봉지 들고 이름 말하는 장면 그대로, 뜯는 장면 빼기",
+    "result": "이름은 봉지 든 원래 장면",
+    "status": "2번 5단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "햄버거 두 쪽 겹친 장면, 겹친 단면 빵마다 길게, 정지 화면 말고 살짝 움직이게, 딸기샌드 위치",
+    "result": "(12-23 최종본에서 바뀜) 맛 평가 첫마디 아래 약 0.6초, 움직이는 원래 장면, 잘 보이는 위치",
+    "status": "2번 3·5단계"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "귀멸의칼날 최종본: 싱크가 안 맞고 밀린 게 많아 직접 고침, 0.01초 간격으로 분석",
+    "result": "화면·소리 한 프레임 안, 자막 1~2어절·말 시작·컷에 맞춤",
+    "status": "비교 문서, 2번 전체"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "필요 없는 중복 파일 지우면서",
+    "result": "예전 버전 파일·스튜디오 프로젝트 정리",
+    "status": "공통 규칙, 2번 13단계"
+   }
+  ],
+  "app": [
+   {
+    "date": "11/22",
+    "request": "짙은 회색 화면, 흰 글씨, Noto Sans",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "PC 폴더를 끌어다 놓기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "가운데 영상 크게, 캡컷처럼 깔끔하게",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "로그인 없애기",
+    "result": "PC 앱은 비밀번호 없이 열림",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "이름을 이요링 스튜디오로, 소제목 삭제",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "영상 콘티 칸 만들기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "유형별 편집 지침 7개",
+    "result": "적어 주신 문장 그대로",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "설명 문구 빼기(칸 안 예시는 유지)",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "영상·오디오를 함께 보며 마우스로 자르기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "타임라인 넓히기, 끌어서 옮기기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "확대, 스크롤바, 레이어 6줄",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "MP4와 SRT 같이 받기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "시간 눈금, 클릭하면 멈춤, 스페이스로 재생",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "방향키로 재생선 이동, 끌어서 여러 개 삭제",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/22",
+    "request": "캡션 자막 탭, 누르면 그 위치로 이동",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/24",
+    "request": "불러오기 안내가 타임라인을 가림",
+    "result": "끄는 동안만 표시",
+    "status": "완료"
+   },
+   {
+    "date": "11/24",
+    "request": "늘리기 손잡이는 늘릴 때만",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/24",
+    "request": "Ctrl+Enter로 자막 칸 나누기",
+    "result": "적용",
+    "status": "완료"
+   },
+   {
+    "date": "11/26",
+    "request": "재생이 자꾸 멈춤",
+    "result": "가벼운 540p 사본으로 재생",
+    "status": "완료"
+   },
+   {
+    "date": "12/14",
+    "request": "사이드바의 푸드 리뷰 묶음에 넣기",
+    "result": "앱에서 직접 끌어 넣어야 함",
+    "status": "안 됨"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "편집을 프로그램에 바로 띄우기",
+    "result": "편집 목록(JSON) 불러오기 → 새 프로젝트",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "오디오 추출 버튼",
+    "result": "♪ 오디오 추출(R) / 되돌리기",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "오디오 드래그로 옮기기, 겹치지 않게",
+    "result": "빈 줄로 비켜 놓기, 이웃 끝에 붙기",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "칸을 옮기면 오디오가 사라짐, 자르면 오디오 사라짐",
+    "result": "🔗 연결(캡컷처럼): 자르기·지우기·옮기기에 소리가 따라옴",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "연결 꺼짐인데 같이 움직임",
+    "result": "연결 끄면 따로 움직임",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "노란 칸 옆에 따닥따닥 붙이기, 간격 채우기",
+    "result": "붙이기, 오른쪽 클릭 간격 채우기·모든 간격 채우기",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "오디오 높낮이(크기) 조절",
+    "result": "소리 막대 10%씩, 최대 4000%, 자동 버튼",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "200% 키워도 안 들림",
+    "result": "미리보기 증폭, 원본이 −47~−60dB라 4000%·자동 추가",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "녹음 버튼(실시간)",
+    "result": "🎙 녹음: 재생 위치부터 틀면서 녹음, 소리 줄에 깔림",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "노이즈 제거, 연결 해제",
+    "result": "🎧 노이즈 제거, 🔗 연결 켜기/끄기",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "드래그해서 배속, 전체 선택 배속",
+    "result": "여러 개 골라 속도 적용",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "속도 1.1·1.2… 0.1배씩, 막대로",
+    "result": "속도 막대 0.3×~4×",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "오디오도 10%씩 막대로, 속도 막대 밑에",
+    "result": "소리 막대, 도구 줄 오른쪽",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "단축키 점검, 오디오 Q·W·E",
+    "result": "소리 조각에도 Q·W·E·Ctrl+C/V/X/D",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "마우스 G4·G5 앞뒤 이동, 꾹 누르면 계속",
+    "result": "이전·다음 컷, 길게 누르면 연속 이동",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "재생이 2~3번 들리고 재생선이 튐",
+    "result": "컷 전환 재생 수정",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "0.03초가 아니라 0.01초 단위 컷",
+    "result": "0.01초 단위",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "자막이 컷마다 조각남",
+    "result": "같은 문장은 한 줄로",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "SRT 삭제·수정, SRT 다운로드 버튼 없애기",
+    "result": "줄마다 시간 수정·삭제, 최종본과 함께 저장",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "음성 인식이 안 돼 SRT 생성 안 됨",
+    "result": "편집본에서 들리는 소리로 자막 생성",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "1분 8초가 53초로 나옴",
+    "result": "숨은 1.3배속 제거, '최종 속도' 칸",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "음질 저하",
+    "result": "고품질 배속, 마지막에 한 번 압축, −14 LUFS",
+    "status": "완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "배속 기계음",
+    "result": "배속 소리 atempo, 좌우 같은 녹음은 모노로 한 번(구간·소리 레이어·최종 속도 모두)",
+    "status": "완료(2026-12-22), 최신 설치판에 포함"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "편집 화면 미리보기 배속 기계음",
+    "result": "브라우저 배속이라 남아 있음",
+    "status": "미완료"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "요청을 md·json 워크플로우로 정리",
+    "result": "이 문서, 2번 작업 순서, 프로그램 작업 순서 표시",
+    "status": "앱에 있음, 문서는 이 통합본이 최신"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "자동 편집도 바꿔줘",
+    "result": "2번 자동 편집: 대사는 말하는 원래 장면, 반쪽 먹방 통째로, 겹친 단면 움직이는 원래 장면 2.6초, 뜯는 장면 빼기, 문장 사이 0.01초, 최종 속도 1.3배 한 번",
+    "status": "완료(2026-12-22), 먹방·대사 규칙은 아래로 바뀜"
+   },
+   {
+    "date": "12/15~12/23",
+    "request": "최종본과 비교해 프로그램에 반영",
+    "result": "렌더 화면 밀림 수정, 맛 평가 아래 먹는 컷 자동 깔기, 자막 나누기·시작 시각 수정, 좌우반전 추가",
+    "status": "완료(2026-12-23), 최신 설치판에 포함"
+   },
+   {
+    "date": "12/20",
+    "request": "행사 브이로그 최종본을 코드에도",
+    "result": "자동 편집 유형 event: 1.25배, 문장 안 쉼 0.05초부터 자르기(첫 자음 보호), 장면 현장음 -20dB+노이즈 제거, 목표 18~25초, 채팅 '행사/대관/팬미팅'",
+    "status": "일부: 브랜치에만 있고 앱에는 아직 없음"
+   }
+  ]
+ }
+}
