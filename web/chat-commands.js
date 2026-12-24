@@ -59,7 +59,7 @@ function parseCommand(text){
   if(/srt|자막\s*(파일|받|다운|저장)/.test(t))return {kind:'export',what:'srt'};
   if(/(mp4|내보내|렌더|영상\s*(저장|받|다운)|최종\s*(저장|다운|영상)|다운로드)/.test(t))return {kind:'export',what:'mp4'};
   if(/무음/.test(t)&&/(빼|제거|자동|정리|잘라|없애|지워|편집|컷)/.test(t))return {kind:'silence'};
-  const style=(t.match(/(해석|영화|드라마|애니|먹방|원테이크|레시피|요리|맛집|식당|브이로그|현장|체험|일상)/)||[])[1];
+  const style=(t.match(/(해석|영화|드라마|애니|먹방|원테이크|레시피|요리|맛집|식당|행사|대관|팬미팅|브이로그|현장|체험|일상)/)||[])[1];
   if(style&&/(스타일|유형|모드|로\s*(바꿔|해|설정)|으로\s*(바꿔|해|설정))/.test(t))return {kind:'style',style,start:/편집\s*(해|시작|돌려)/.test(t)};
   if(/(자동\s*편집|지침\s*대로|지시문\s*대로|다시\s*편집|편집\s*(다시\s*)?(해\s*줘|시작|돌려))/.test(t)&&!r.length)return {kind:'guided',style:style||null};
   if(/(멈춰|멈추|정지|스톱|stop|그만\s*재생|일시\s*정지)/.test(t))return {kind:'pause'};

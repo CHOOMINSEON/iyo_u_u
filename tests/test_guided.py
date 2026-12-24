@@ -585,7 +585,7 @@ def test_every_type_has_its_own_default_guideline():
     assert set(TYPE_GUIDELINES) == set(guided.STYLES)
     for key, text in TYPE_GUIDELINES.items():
         rules = guided.parse_guideline(text, key)
-        assert key == 'commentary' or rules['target'] == (45, 60), key
+        assert key == 'commentary' or rules['target'] == ((18, 25) if key == 'event' else (45, 60)), key
         assert guided.is_default_text(text)
     assert guided.is_default_text(guided.DEFAULT_GUIDELINE_GENERAL)
     assert not guided.is_default_text('내가 고친 지침')
@@ -1145,3 +1145,132 @@ def test_sentence_gap_follows_guideline():
     tight = gaps(default_guideline() + '\n문장과 문장 사이 쉼은 0.01초')
     assert guided.parse_guideline('문장과 문장 사이 쉼은 0.01초', 'oneshot')['sentence_gap'] == .01
     assert tight < gaps(default_guideline()) and tight < .15, tight
+
+
+# ------------------------------------------------ 행사 브이로그(완성본 1220: tvN 20주년 롯데월드)
+def test_event_style_rules_from_final_1220():
+    rules = guided.parse_guideline(guided.GUIDELINES['event'], 'event')
+    assert rules['target'] == (18, 25) and rules['hook'] == 'speech'
+    assert rules['tight'] and rules['event'] and rules['playback'] == guided.EVENT_PLAYBACK == 1.25
+    assert not rules['hook_montage'] and not rules['overlay_eating'] and not rules['bites']
+    assert any('0.01초' in x for x in rules['applied']) and any('-20dB' in x for x in rules['applied'])
+    assert guided.parse_guideline('배속 없이', 'event')['playback'] == 1
+    assert guided.parse_guideline('1.2배속', 'event')['playback'] == 1.2
+
+
+def test_event_cuts_short_pauses_inside_a_sentence_that_other_styles_keep():
+    words = [w(1, ' 롯데월드에서 다들 들고 다니던 이 가방', 1.0, 3.6), w(2, ' 뭐가 들어있는지 궁금하셨죠?', 5.0, 6.6)]
+    voice = [(1.0, 2.2), (2.45, 3.6), (5.0, 6.6)]          # 문장 안 0.25초 쉼
+    def spans(style):
+        rules = guided.parse_guideline(guided.GUIDELINES[style], style)
+        clips = guided.plan([_voice_asset(words, voice, 10)], rules, {'v': []}, {})['clips']
+        return sorted((c['start'], c['end']) for c in clips)
+    covered = lambda sp, t: any(a <= t <= b for a, b in sp)
+    event, other = spans('event'), spans('commentary')
+    assert covered(other, 2.32) and not covered(event, 2.32)     # 0.25초 쉼: 행사형만 자름
+    assert covered(event, 2.42)                                   # 다음 단어 첫소리 앞 0.05초는 남김
+    assert covered(event, 1.05) and covered(event, 6.5)          # 말은 그대로
+
+
+def test_event_silent_scene_clips_get_quiet_denoised_scene_audio():
+    a = asset([], 30)
+    speech = {'kind': 'speech', 'asset_id': 'v', 'filename': 'x', 'start': 1., 'end': 2., 'role': 'chat', 'labels': ['chat'],
+              'text': '가방', 'review': [], 'visual_roles': []}
+    scene = {**speech, 'kind': 'visual', 'start': 10., 'end': 11.5, 'text': ''}
+    clips = guided._merge_clips([speech, scene], [a], {'frame': 'auto', 'tight': True, 'event': True}, 30)
+    assert 'volume' not in clips[0] and clips[1]['volume'] == guided.SCENE_AUDIO_VOLUME == .1 and clips[1]['denoise']
+    timeline.validate_state({'clips': clips, 'fps': 30, 'quality': 'standard', 'protections': []}, {'v': a})
+    plain = guided._merge_clips([speech, scene], [a], {'frame': 'auto', 'tight': True}, 30)
+    assert 'volume' not in plain[1]
+
+
+def test_spoken_conti_lines_survive_length_trim_and_open_the_edit():
+    # 퐁신당 1206: 콘티 첫 줄 후킹과 마지막 댓글 질문이 '우선순위 낮은 일반 발화'로 길이 때문에 빠졌다.
+    words, t = [], 1
+    words.append(w(0, ' 아니 하루에 하나씩 뜯는 마시멜로우라는데.', t, t + 2.5))
+    t += 3
+    for i in range(60):
+        words.append(w(i + 1, f' 일반 이야기 {i}번째 문장이에요.', t, t + 2))
+        t += 3
+    words.append(w(98, ' 여러분 하루에 하나씩 뜯으실 건가요?', t, t + 2.5))
+    a = asset(words, t + 5)
+    rules = guided.parse_guideline(default_guideline(), 'vlog')
+    rules['conti_lines'] = ['아니, 하루에 하나씩 뜯는 마시멜로우라는데, 저는 오늘 12칸 다 뜯어보겠습니다',
+                            '여러분이라면 하루에 하나씩 뜯으실 거예요, 한 번에 다 뜯으실 거예요?']
+    result = guided.plan([a], rules, {'v': []}, {})
+    texts = [u['text'] for u in result['units'] if u['kind'] == 'speech']
+    assert any(r['reason_code'] == 'length' for r in result['removed'])
+    assert '마시멜로우라는데' in texts[0]
+    assert any('뜯으실 건가요' in x for x in texts)
+
+
+def test_conti_line_matching_tolerates_number_spelling():
+    lines = ['저는 오늘 12칸 다 뜯어보겠습니다', '여러분이라면 하루에 하나씩 뜯으실 거예요?']
+    assert guided.conti_line_index('저는 오늘 열두 칸 다 뜯어보겠습니다.', lines) == 0
+    assert guided.conti_line_index('이번엔 2번.', lines) is None
+    assert guided.conti_line_index('칸을', lines) is None
+
+
+def test_stray_filler_and_dangling_one_word_fragments_are_dropped():
+    # '칸을'은 다음 말이 3초 뒤에야 나오는 낱말 조각, '음,'은 군말만 있는 조각 → 따로 컷으로 남기지 않는다.
+    words = [w(1, ' 어드벤트 캘린더인데.', 1, 3), w(2, ' 칸을', 3.4, 3.9), w(3, ' 열면 마시멜로우가 들어있대요.', 7, 9.5),
+             w(4, ' 이번에는 10번.', 15, 16.5), w(5, ' 음,', 16.6, 17.2), w(6, ' 굿.', 30, 30.5), w(7, ' 너무 맛있다.', 31, 32.5)]
+    result, _, _ = run(words, style='vlog', duration=40)
+    texts = [u['text'] for u in result['units'] if u['kind'] == 'speech']
+    assert '칸을' not in texts and '음,' not in texts
+    codes = {r['text']: r['reason_code'] for r in result['removed']}
+    assert codes.get('칸을') == 'fragment' and codes.get('음,') == 'filler'
+    assert '굿.' in texts   # 평가 낱말은 조각으로 보지 않는다
+
+
+def test_one_word_that_leads_straight_into_the_next_sentence_is_kept():
+    words = [w(1, ' 먼저', 1, 1.5), w(2, ' 1번부터 뜯어볼게요.', 2.3, 4)]
+    result, _, _ = run(words, style='vlog', duration=10)
+    assert any('먼저' in u['text'] for u in result['units'] if u['kind'] == 'speech')
+    assert not any(r['reason_code'] == 'fragment' for r in result['removed'])
+
+
+def test_silent_eating_is_only_shown_under_a_taste_comment():
+    # 퐁신당 1206(브이로그): 1초짜리 말없는 씹는 컷이 단독으로 16개 남았다. 규칙: 먹는 화면은 소감 말 위에만.
+    words = [w(1, ' 이번엔 1번 열어볼게요.', 1, 3), w(2, ' 너무 맛있다.', 20, 21.5), w(3, ' 이번엔 2번.', 40, 41.5)]
+    frames = [frame(0, 8, 10, {'eating': .3}), frame(1, 10, 12, {'eating': .3}),
+              frame(2, 30, 32, {'eating': .3}, shot=1), frame(3, 32, 34, {'eating': .3}, shot=1)]
+    result, rules, _ = run(words, frames, style='vlog', duration=50)
+    assert rules['face_talk'] and rules['no_silence']
+    for c in result['clips']:
+        assert c['guided']['units'], c   # 말 없는 단독 컷이 없다
+        assert all(u['role'] != 'eating' or u['text'] for u in c['guided']['units'])
+    assert any(r['reason_code'] == 'silence' for r in result['removed'])
+    assert any(c.get('visual_asset_id') for c in result['clips'])   # 먹는 화면은 '너무 맛있다' 위에 얹힘
+
+
+def test_conti_match_accepts_reworded_take_but_not_cut_off_attempt():
+    lines = ['아니, 하루에 하나씩 뜯는 마시멜로우라는데, 저는 오늘 12칸 다 뜯어보겠습니다',
+             '퐁신당 어드벤트 캘린더인데, 초코 여섯 개에 기본 네 개, 신맛도 두 개 들어 있습니다.']
+    assert guided.conti_line_index('저는 오늘 열두 칸 다 열어보겠습니다.', lines) == 0
+    assert guided.conti_line_index('신당 어드벤.', lines) is None   # 끊긴 시도는 보호하지 않는다
+
+
+def test_speech_head_does_not_stop_at_a_short_consonant_closure():
+    # '칸을 열면': '칸'(0.08초) 뒤 약 0.08초 막힘 뒤 '을 열면'. 막힘에서 멈추면 '칸' 첫소리가 잘린다.
+    import numpy as np
+    db = np.full(1000, 45., dtype=np.float32)
+    db[252:262] = 75.          # '칸' 2.52~2.62초
+    db[270:400] = 80.          # '을 열면' 2.70초~ (사이 0.08초 막힘)
+    env = {'rate': 100, 'db': db, 'floor': 42., 'voice': 66.}
+    assert abs(guided.speech_head(env, 3.0) - 2.47) < .02
+    db2 = np.full(1000, 45., dtype=np.float32)
+    db2[200:230] = 80.         # 0.4초 쉰 앞말은 끌어오지 않는다
+    db2[270:400] = 80.
+    assert abs(guided.speech_head({**env, 'db': db2}, 3.0) - 2.65) < .02
+
+
+def test_hook_cleanup_keeps_spoken_conti_lines():
+    # 귀멸의칼날 후킹 정리(첫 질문 + 마지막 한 문장만)가 콘티에 적은 대사까지 빼면 안 된다.
+    def line(text, start, **more):
+        return {'kind': 'speech', 'asset_id': 'v', 'text': text, 'start': start, 'end': start + 1, 'complete': True, **more}
+    units = [line('콜라보빵도 일반 빵처럼 맛있을까요?', 0), line('오늘은 다섯 종류를 전부 사 왔습니다.', 2, conti=1),
+             line('날씨가 정말 많이 추워졌네요.', 4), line('오직 맛으로만 비교해보겠습니다.', 6), line('젠이츠 크림빵', 8, named=True)]
+    kept, out = guided._anchor_hook(units)
+    assert [u['text'] for u in out] == ['날씨가 정말 많이 추워졌네요.']
+    assert units[1] in kept
