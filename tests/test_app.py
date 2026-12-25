@@ -255,3 +255,48 @@ def test_playback_preview_copy_has_dense_keyframes(owner, sample):
     keys = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-skip_frame', 'nokey', '-show_entries',
                            'frame=pts_time', '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.split()
     assert max(float(b.strip(',')) - float(a.strip(',')) for a, b in zip(keys, keys[1:])) <= .34
+
+
+def test_broken_playback_preview_is_rebuilt(owner, sample):
+    """두 ffmpeg가 같은 임시 파일에 써서 끝에 군더더기가 붙은 사본은 '준비됨'으로 내주지 않고 다시 만든다."""
+    from studio.app import _preview_intact
+    p, _ = upload_video(owner, sample)
+    asset_id = p['assets'][0]['id']
+    path = DATA / 'assets' / asset_id / 'preview.mp4'
+
+    def wait_ready():
+        deadline = time.monotonic() + 60
+        while not owner.get(f'/api/assets/{asset_id}/preview-status').json()['ready']:
+            assert time.monotonic() < deadline
+            time.sleep(.2)
+    wait_ready()
+    good = path.read_bytes()
+    assert _preview_intact(path)
+    for broken in [good + b'\xbfn\xef5' * 1000, good[:-1000], b'']:
+        path.write_bytes(broken)
+        assert not _preview_intact(path)
+        # 앞서 꺼진 앱이 남긴 임시 파일이 있어도 섞이지 않는다
+        (path.parent / 'preview.part.mp4').write_bytes(b'old')
+        assert owner.get(f'/api/assets/{asset_id}/preview-status').json() == {'ready': False, 'available': True}
+        wait_ready()
+        assert _preview_intact(path) and abs(probe(path, allow_audio=True)['duration'] - 8) < .1
+        assert not list(path.parent.glob('preview*.part.mp4'))
+
+
+def test_rebuild_preview_on_request(owner, sample):
+    """브라우저가 풀지 못한 사본은 요청하면 버리고 새로 만든다. 원본은 그대로다."""
+    p, _ = upload_video(owner, sample)
+    asset_id = p['assets'][0]['id']
+    path = DATA / 'assets' / asset_id / 'preview.mp4'
+    deadline = time.monotonic() + 60
+    while not owner.get(f'/api/assets/{asset_id}/preview-status').json()['ready']:
+        assert time.monotonic() < deadline
+        time.sleep(.2)
+    source = owner.get(f'/api/assets/{asset_id}/video').content
+    before = path.stat().st_mtime_ns
+    assert owner.post(f'/api/assets/{asset_id}/preview-rebuild').json() == {'ready': False, 'available': True}
+    while not owner.get(f'/api/assets/{asset_id}/preview-status').json()['ready']:
+        assert time.monotonic() < deadline
+        time.sleep(.2)
+    assert path.stat().st_mtime_ns != before
+    assert owner.get(f'/api/assets/{asset_id}/video').content == source
