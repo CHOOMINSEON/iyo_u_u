@@ -1,9 +1,10 @@
-"""코드만 바뀐 새 버전을 자동으로 받아 쓰는 작은 업데이터(표준 라이브러리만 사용).
+"""코드만 바뀐 새 버전을 자동으로 받아 쓰는 작은 업데이터(표준 라이브러리와 인증서 묶음 certifi만 사용).
 
 전체 앱(약 1.5GB)을 다시 받지 않도록, 빌드마다 프로그램 코드(studio·web·desktop, 약 1MB)만 담은
 IyoringCutStudio-update.zip을 릴리스에 함께 올린다. 실행할 때 최신 릴리스를 확인해 코드만 받아
 데이터 폴더(app-update)에 풀고, 설치된 앱의 코드 대신 그것을 불러온다.
 필요한 라이브러리 목록(requirements.lock)이 바뀐 업데이트는 적용하지 않고 전체 새 버전을 받으라고 알린다.
+이 파일과 launcher.py는 업데이트를 적용하기 전에 실행되므로 코드 업데이트로 바뀌지 않는다. 고치면 전체 zip을 새로 받아야 한다.
 """
 import importlib.abc
 import importlib.machinery
@@ -11,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import ssl
 import sys
 import urllib.request
 import zipfile
@@ -18,6 +20,7 @@ from pathlib import Path
 
 REPO = 'CHOOMINSEON/iyo_u_u'
 ASSET = 'IyoringCutStudio-update.zip'
+LATEST = f'https://api.github.com/repos/{REPO}/releases/latest'
 PACKAGES = ('studio', 'desktop')
 
 
@@ -54,6 +57,24 @@ class _UpdateFinder(importlib.abc.MetaPathFinder):
         return importlib.machinery.PathFinder.find_spec(name, search)
 
 
+def https_context():
+    """시스템 인증서 저장소와 앱에 든 certifi 묶음을 함께 신뢰하는 검증 설정. 인증서·주소 검증은 항상 켜져 있다.
+
+    Windows는 루트 인증서를 필요할 때만 내려받아서, 파이썬이 읽는 저장소에 GitHub용 루트가 없는 PC가 있다(certifi로 해결).
+    반대로 회사 프록시나 백신이 HTTPS를 검사하는 PC는 그 인증서가 시스템 저장소에만 있어서 시스템 저장소도 함께 쓴다.
+    """
+    try:
+        context = ssl.create_default_context()
+    except ssl.SSLError:   # 시스템 저장소에 깨진 인증서가 있으면 빈 신뢰 목록에서 시작(이것도 검증은 켜져 있다)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        import certifi
+        context.load_verify_locations(cafile=certifi.where())
+    except (ImportError, OSError):   # 묶음이 빠졌거나 못 읽으면 예전처럼 시스템 저장소로만 검증
+        pass
+    return context
+
+
 def check_and_apply(data_dir, log=print, timeout=6):
     """최신 코드 업데이트를 받아 적용한다. 반환: 적용된 업데이트 폴더(없으면 None)."""
     base = bundled_build()
@@ -63,9 +84,9 @@ def check_and_apply(data_dir, log=print, timeout=6):
     store.mkdir(parents=True, exist_ok=True)
     current = store / 'current'
     try:
-        req = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/latest',
-                                     headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'IyoringCutStudio'})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        context = https_context()
+        req = urllib.request.Request(LATEST, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'IyoringCutStudio'})
+        with urllib.request.urlopen(req, timeout=timeout, context=context) as r:
             release = json.load(r)
         asset = next((a for a in release.get('assets', []) if a.get('name') == ASSET), None)
         tag_sha = release.get('tag_name', '').rsplit('-', 1)[-1]
@@ -81,7 +102,7 @@ def check_and_apply(data_dir, log=print, timeout=6):
             log('설치한 앱이 최신 버전이라 예전에 받아 둔 업데이트를 정리했어요.')
         elif asset and tag_sha and not have_sha.startswith(tag_sha) and not base['sha'].startswith(tag_sha):
             log('새 버전 코드를 받는 중이에요(약 1MB)…')
-            with urllib.request.urlopen(urllib.request.Request(asset['browser_download_url'], headers={'User-Agent': 'IyoringCutStudio'}), timeout=60) as r:
+            with urllib.request.urlopen(urllib.request.Request(asset['browser_download_url'], headers={'User-Agent': 'IyoringCutStudio'}), timeout=60, context=context) as r:
                 blob = r.read()
             staging = store / 'incoming'
             shutil.rmtree(staging, ignore_errors=True)
