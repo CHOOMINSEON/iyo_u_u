@@ -53,7 +53,7 @@ track().addEventListener('click',e=>{
   const b=e.target.closest('[data-clip]');if(!b)return;e.stopImmediatePropagation();const i=+b.dataset.clip;
   if(e.shiftKey||e.ctrlKey||e.metaKey){if(selectedLayer){layerSel.add(selectedLayer);selectedLayer=null;}if(!editMulti.size&&!layerSel.size&&selected!==null&&selected!==i)editMulti.add(selected);if(editMulti.has(i))editMulti.delete(i);else editMulti.add(i);focusLayer=false;draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기
   editMulti.clear();layerSel.clear();focusLayer=false;selectedLayer=null;window.__clipPicked=true;
-  const c=project.state.clips[i],r=b.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),at=snap(c.start+(c.end-c.start)*f);
+  const c=project.state.clips[i],r=b.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),spot=tool==='blade'?bladeSpot(e):null,at=snap(spot?.hit?c.start+(spot.t-alignKit.spans(project.state.clips)[i].from)*clipSpeed(c):c.start+(c.end-c.start)*f);
   if(tool==='blade'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&at>c.start+frame()/2&&at<c.end-frame()/2){hideCut();
     mutate(s=>{const old=s.clips[i];s.clips.splice(i,1,{...old,end:at},{...clone(old),id:uuid(),start:at});})
       .then(()=>{selectClip(i+1,false);}).catch(error=>toast(error.message));return;}
@@ -113,18 +113,22 @@ window.addEventListener('pointermove',e=>{
   if(!trimming)return;const t=trimming,dt=(e.clientX-t.x)/Math.max(20,t.width)*t.len;t.dt=dt;
   const a=project.assets.find(x=>x.id===project.state.clips[t.i].asset_id),max=a?.metadata.duration??Infinity;
   const v=t.side==='l'?Math.min(Math.max(0,t.start+dt),t.end-frame()):Math.max(Math.min(max,t.end+dt),t.start+frame());
-  t.value=snap(v);const k=t.width/Math.max(1e-6,t.len),ns=t.side==='l'?t.value:t.start,ne=t.side==='l'?t.end:t.value;
+  // 소리 조각의 앞뒤·재생선에 붙인다(다른 컷 경계는 같이 밀리므로 빼고). 앞을 줄일 때는 소리가 화면을 따라와야 맞으므로 연결이 켜져 있을 때만
+  const cl=project.state.clips[t.i],from=alignKit.spans(project.state.clips)[t.i].from,sp=clipSpeed(cl),orig=t.side==='l'?t.start:t.end;
+  const hit=nearPoint(e,from+(v-t.start)/sp,t.side,{main:false,not:from+(orig-t.start)/sp}),hv=hit?snap(t.start+(hit.t-from)*sp):null,ok=hv!==null&&(t.side==='l'?window.linkOn()&&hit.t>from&&hv<=t.end-frame():hv<=max&&hv>=t.start+frame());
+  t.value=ok?hv:snap(v);t.pin=ok&&t.side==='r'?hit.id:null;showGuide(ok?[hit.t]:null);const k=t.width/Math.max(1e-6,t.len),ns=t.side==='l'?t.value:t.start,ne=t.side==='l'?t.end:t.value;
   // 끄는 동안 클립 모양·썸네일·시간 말풍선을 바로 바꿔 보여준다
   t.el.style.left=(t.left+(ns-t.start)*k)+'px';t.el.style.width=Math.max(3,(ne-ns)*k-2)+'px';t.el.dataset.ts=ns;t.el.dataset.te=ne;
-  window.trimTip?.(t.el.offsetLeft+(t.side==='l'?0:t.el.offsetWidth),`${t.side==='l'?'시작':'끝'} ${clock(t.value,true)} · 길이 ${(ne-ns).toFixed(2)}초`);
+  window.trimTip?.(t.el.offsetLeft+(t.side==='l'?0:t.el.offsetWidth),`${t.side==='l'?'시작':'끝'} ${clock(t.value,true)} · 길이 ${(ne-ns).toFixed(2)}초${ok?` · ${hit.label}에 딱 맞음`:''}`);
   requestAnimationFrame(()=>window.paintTracks?.());
 });
 window.addEventListener('pointerup',()=>{
-  if(!trimming)return;const t=trimming;trimming=null;t.el.draggable=false;t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));delete t.el.dataset.ts;delete t.el.dataset.te;window.trimTip?.(null);
+  if(!trimming)return;const t=trimming;trimming=null;t.el.draggable=false;t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));delete t.el.dataset.ts;delete t.el.dataset.te;window.trimTip?.(null);showGuide(null);
   if(t.value===undefined||Math.abs(t.dt)<1e-6){window.layoutTimeline?.();return;}
   if(t.value===undefined||Math.abs(t.dt)<1e-6)return;
   const key=t.side==='l'?'start':'end';
-  mutate(s=>{s.clips[t.i][key]=t.value;}).then(()=>selectClip(t.i,false)).catch(error=>toast(error.message));
+  // 끝을 소리에 맞춰 붙였으면 그 소리는 제자리에 둔다(컷이 늘어난 만큼 밀려 어긋나지 않게)
+  mutate(s=>{s.clips[t.i][key]=t.value;if(t.pin)s._pin=[t.pin];}).then(()=>selectClip(t.i,false)).catch(error=>toast(error.message));
 });
 
 // 도구: 자르기(B, 마우스를 올리면 자를 위치 선이 보이고 클릭하면 그 자리에서 잘림) / 선택(A, 클릭하면 선택·이동)
@@ -140,7 +144,7 @@ function hideCut(){cut.classList.add('hidden');}
 function showCut(e){
   if(tool!=='blade'||trimming||ltrim||dragFrom!==null||press?.moved||lpress?.moved||e.target.closest('.trim')){hideCut();return;}
   if(!e.target.closest('[data-clip],[data-layer]')){hideCut();return;}
-  const x=e.clientX-content.getBoundingClientRect().left;cut.style.left=x+'px';cut.firstChild.textContent=clock(x/pps(),true);cut.classList.remove('hidden');
+  const spot=bladeSpot(e);cut.style.left=spot.t*pps()+'px';cut.firstChild.textContent=clock(spot.t,true)+(spot.hit?` · ${spot.hit.label}`:'');cut.classList.toggle('snapped',!!spot.hit);cut.classList.remove('hidden');
 }
 track().addEventListener('mousemove',showCut);
 track().addEventListener('mouseleave',hideCut);
@@ -162,22 +166,34 @@ let zoom=1;try{zoom=Math.max(1,+localStorage.getItem('studio-zoom')||1);}catch{}
 const layers=()=>project?.state.layers||[];
 const layerSpeed=l=>l.speed||1;
 const layerLen=l=>(l.end-l.start)/layerSpeed(l);
-// 같은 줄에서 다른 레이어와 겹치는지, 겹치면 비어 있는 가까운 줄 찾기, 이웃 끝·재생선·컷 경계에 붙이기
+// 같은 줄에서 다른 레이어와 겹치는지, 겹치면 비어 있는 가까운 줄 찾기
 const EPS=1e-4;
 function clashes(k,at,len,ignore,list=layers()){return list.some(x=>x.id!==ignore&&x.track===k&&x.at<at+len-EPS&&x.at+layerLen(x)>at+EPS);}
 function freeTrack(prefer,at,len,ignore,list=layers()){const order=[prefer];for(let d=1;d<MAX_LAYERS;d++)order.push(prefer+d,prefer-d);
   for(const k of order)if(k>=1&&k<=MAX_LAYERS&&!clashes(k,at,len,ignore,list))return k;return null;}
-function snapEdges(at,len,k,ignore){const tol=8/pps(),pts=[];
-  try{pts.push(editedPosition());}catch{}
-  let off=0;for(const c of project.state.clips){pts.push(off);off+=clipLen(c);}pts.push(off);
-  for(const x of layers())if(x.id!==ignore&&x.track===k)pts.push(x.at,x.at+layerLen(x));
-  // 가까운 붙일 자리 중 그 줄에서 겹치지 않는 곳을 먼저 고른다(겹치면 다른 줄로 밀려나므로)
-  const cand=[];for(const q of pts){if(Math.abs(at-q)<tol)cand.push(q);if(Math.abs(at+len-q)<tol)cand.push(q-len);}
-  cand.sort((u,v)=>Math.abs(u-at)-Math.abs(v-at));
-  // 이웃 끝에 붙일 때는 프레임으로 반올림하지 않는다(배속 조각 끝이 프레임 사이에 있어도 빈틈 없이 딱 붙게)
-  const exact=new Set(cand),pos=c=>exact.has(c)?Math.round(c*1e5)/1e5:snap(c);
-  const fit=[...cand.filter(c=>c>=0),at].find(c=>!clashes(k,pos(c),len,ignore));   // 가까운 붙일 자리가 있으면 그쪽이 먼저
-  const best=fit??cand[0]??at;return Math.max(0,pos(best));}
+// 자석: 끌거나 끝을 당기거나 자를 때 컷 경계·재생선·다른 소리의 앞뒤에 딱 붙고, 붙은 자리에 세로 맞춤선이 뜬다. Alt를 누르고 있으면 잠깐 꺼진다.
+let magnet=true;try{magnet=localStorage.getItem('studio-magnet')!=='0';}catch{}
+const guides=[0,1].map(()=>{const d=document.createElement('div');d.className='snapline hidden';content.appendChild(d);return d;});let guideTimer=0;
+function showGuide(ts,ms=0){clearTimeout(guideTimer);guides.forEach((d,i)=>{const t=ts?.[i];d.classList.toggle('hidden',t===undefined);if(t!==undefined)d.style.left=t*pps()+'px';});
+  if(ts&&ms)guideTimer=setTimeout(()=>showGuide(null),ms);}
+function snapPoints({skip=[],main=true}={}){let head=null;try{head=editedPosition();}catch{}
+  const list=alignKit.points(project.state.clips,layers(),{skip,head});return main?list:list.filter(p=>p.rank>0);}
+// not: 끝을 당기기 시작한 원래 자리(조금만 고칠 때 제자리로 다시 끌려가지 않게)
+function nearPoint(e,t,side,{skip,main,not=null,px=8}={}){if(!magnet||e.altKey)return null;
+  return alignKit.nearest(t,snapPoints({skip,main}).filter(p=>not===null||Math.abs(p.t-not)>1e-3),px/pps(),side);}
+// 소리 조각 옮기기: 앞이나 뒤 끝이 붙을 자리. 그 줄에서 겹치지 않는 자리를 먼저 고른다(겹치면 다른 줄로 밀려나므로)
+function snapMove(e,at,len,k,ignore){
+  if(!magnet||e.altKey)return {at:Math.max(0,snap(at))};
+  const tol=8/pps(),cand=[];
+  for(const p of snapPoints({skip:[ignore]})){if(Math.abs(p.t-at)<tol)cand.push({at:p.t,d:Math.abs(p.t-at),rank:p.rank,t:p.t,label:p.l});
+    if(p.t-len>=0&&Math.abs(p.t-at-len)<tol)cand.push({at:p.t-len,d:Math.abs(p.t-at-len),rank:p.rank,t:p.t,label:p.r});}
+  cand.sort((u,v)=>u.d-v.d||u.rank-v.rank);
+  // 붙일 때는 반올림하지 않는다(배속 조각 끝이 0.01초 사이에 있어도 빈틈 없이 딱 붙게)
+  const at5=v=>Math.round(v*1e5)/1e5,free=cand.find(c=>!clashes(k,at5(c.at),len,ignore)),raw=Math.max(0,snap(at));
+  const best=free||(cand.length&&clashes(k,raw,len,ignore)?cand[0]:null);return best?{at:at5(best.at),hit:best}:{at:raw};}
+// 자르기 도구: 다른 줄의 소리·컷 끝 가까이에서는 그 자리에 맞춰 자른다
+function bladeSpot(e){const t=timeAt(e.clientX),id=e.target.closest?.('[data-layer]')?.dataset.layer;
+  const hit=nearPoint(e,t,'l',{skip:id?[id]:[],main:!!id,px:7});return hit?{t:hit.t,hit}:{t};}
 function total(){let t=editedLength();for(const l of layers())t=Math.max(t,l.at+layerLen(l));return Math.max(t,1);}
 function pps(){return Math.max(.0001,(wrap.clientWidth-30)/total())*zoom;}
 const timeAt=clientX=>Math.max(0,(clientX-content.getBoundingClientRect().left)/pps());
@@ -235,7 +251,8 @@ function layout(){
   layerBox.querySelectorAll('[data-layer]').forEach(el=>{const l=layers().find(x=>x.id===el.dataset.layer);if(!l)return;
     const w=Math.max(3,layerLen(l)*p-2);el.style.left=(l.at*p)+'px';el.style.width=w+'px';
     // 짧은 조각은 양끝 길이 손잡이가 조각을 다 덮어 끌어 옮길 수 없으므로 손잡이를 줄이거나(좁음) 없앤다(아주 좁음: 확대해서 길이 조절)
-    el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);});
+    el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);
+    const on=alignKit.touching(project.state.clips,l);el.classList.toggle('fit-l',on.l);el.classList.toggle('fit-r',on.r);});   // 컷 경계에 딱 붙은 끝은 색으로 표시
   drawRuler();drawPlayhead();requestAnimationFrame(paint);
   for(const f of window.layoutHooks||[])try{f();}catch{}   // 툴바(속도·소리·오디오 추출·노이즈 제거)가 타임라인을 다시 그릴 때마다 상태를 맞춘다
 }
@@ -360,36 +377,43 @@ window.addEventListener('pointermove',e=>{
     const nextAt=Math.min(Infinity,...others.filter(x=>x.at>=t.l.at+len0-EPS).map(x=>x.at));
     if(t.side==='l'){const s=snap(Math.min(Math.max(0,t.l.start+ds,t.l.start-(t.l.at-prevEnd)*sp),t.l.end-frame()));t.v={start:s,at:snap(t.l.at+(s-t.l.start)/sp)};}
     else t.v={end:snap(Math.max(Math.min(max,t.l.end+ds,t.l.end+(nextAt-t.l.at-len0)*sp),t.l.start+frame()))};
+    const raw=t.side==='l'?t.v.at:t.l.at+layerLen({...t.l,...t.v}),hit=nearPoint(e,raw,t.side,{skip:[t.id],not:t.side==='l'?t.l.at:t.l.at+len0}),hs=hit?snap(t.l.start+(hit.t-t.l.at)*sp):null;
+    const ok=hit&&(t.side==='l'?hs>=0&&hs<=t.l.end-frame()&&hit.t>=prevEnd-EPS:hs<=max&&hs>=t.l.start+frame()&&hit.t<=nextAt+EPS);
+    if(ok)t.v=t.side==='l'?{start:hs,at:R5(hit.t)}:{end:hs};showGuide(ok?[hit.t]:null);
     const n={...t.l,...t.v};t.el.style.left=n.at*p+'px';t.el.style.width=Math.max(3,layerLen(n)*p-2)+'px';t.el.classList.add('trimming');
-    window.trimTip((t.side==='l'?n.at:n.at+layerLen(n))*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${layerLen(n).toFixed(2)}초${sp!==1?' ('+sp+'배속)':''}`);requestAnimationFrame(paint);return;}
+    window.trimTip((t.side==='l'?n.at:n.at+layerLen(n))*p,`${t.side==='l'?'시작':'끝'} ${clock(t.side==='l'?n.start:n.end,true)} · 길이 ${layerLen(n).toFixed(2)}초${sp!==1?' ('+sp+'배속)':''}${ok?` · ${hit.label}에 딱 맞음`:''}`);requestAnimationFrame(paint);return;}
   if(!lpress)return;const dx=e.clientX-lpress.x,dy=e.clientY-lpress.y;
   if(lpress.moved){const wr=wrap.getBoundingClientRect();if(e.clientY>wr.bottom-24)wrap.scrollTop+=12;else if(e.clientY<wr.top+24)wrap.scrollTop-=12;}
   if(!lpress.moved){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;lpress.moved=true;hideCut();lpress.el.classList.add('moving');document.body.classList.add('clip-moving');}
-  if(lpress.group){const g=lpress.group,minAt=Math.min(...g.map(x=>x.at)),dt=Math.max(-minAt,dx/pps()),row=rowAt(e.clientY),
+  if(lpress.group){const g=lpress.group,minAt=Math.min(...g.map(x=>x.at)),len0=layerLen(lpress.l),at0=lpress.l.at+dx/pps(),skip=g.map(x=>x.id);
+    const near=[nearPoint(e,at0,'l',{skip}),nearPoint(e,at0+len0,'r',{skip})].map((h,i)=>h&&{...h,dt:h.t-lpress.l.at-(i?len0:0)}).filter(h=>h&&h.dt>=-minAt-EPS).sort((a,b)=>a.d-b.d)[0];   // 잡은 조각의 앞이나 뒤 끝을 맞춘다
+    const dt=near?R5(near.dt):Math.max(-minAt,snap(dx/pps())),row=rowAt(e.clientY),
       tr=row&&row!==mainRow&&row!=='below'?+row.dataset.track:row==='below'?MAX_LAYERS:lpress.l.track,minT=Math.min(...g.map(x=>x.track)),maxT=Math.max(...g.map(x=>x.track)),
-      dk=Math.max(1-minT,Math.min(MAX_LAYERS-maxT,tr-lpress.l.track));lpress.dt=dt;lpress.dk=dk;
+      dk=Math.max(1-minT,Math.min(MAX_LAYERS-maxT,tr-lpress.l.track));lpress.dt=dt;lpress.dk=dk;showGuide(near?[near.t]:null);
     for(const x of g){const el2=layerBox.querySelector(`[data-layer="${x.id}"]`);if(!el2)continue;el2.classList.add('moving');el2.style.left=(x.at+dt)*pps()+'px';
       const r2=layerBox.querySelector(`.layer-row[data-track="${x.track+dk}"]`);if(r2&&el2.parentElement!==r2)r2.appendChild(el2);}
-    window.trimTip((lpress.l.at+dt)*pps(),`${g.length}개 옮기는 중 · ${dt>=0?'+':''}${dt.toFixed(2)}초${dk?` · ${dk>0?'아래':'위'}로 ${Math.abs(dk)}줄`:''}`);requestAnimationFrame(paint);return;}
+    window.trimTip((lpress.l.at+dt)*pps(),`${g.length}개 옮기는 중 · ${dt>=0?'+':''}${dt.toFixed(2)}초${dk?` · ${dk>0?'아래':'위'}로 ${Math.abs(dk)}줄`:''}${near?` · ${near.label}에 딱 맞음`:''}`);requestAnimationFrame(paint);return;}
   const row=rowAt(e.clientY);content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   const len=layerLen(lpress.l),rk=row&&row!==mainRow&&row!=='below'?+row.dataset.track:lpress.l.track;
-  const at=snapEdges(Math.max(0,lpress.l.at+dx/pps()),len,rk,lpress.id);lpress.at=at;lpress.el.style.left=at*pps()+'px';
+  const {at,hit}=snapMove(e,Math.max(0,lpress.l.at+dx/pps()),len,rk,lpress.id);lpress.at=at;
+  if(row===mainRow||!hit)showGuide(null);else{const other=nearPoint(e,Math.abs(hit.t-at)<EPS?at+len:at,'l',{skip:[lpress.id],px:alignKit.TOUCH*pps()});showGuide(other?[hit.t,other.t]:[hit.t]);}lpress.el.style.left=at*pps()+'px';
   if(row!==mainRow){const k=row==='below'?null:rk,free=k===null?0:clashes(k,at,len,lpress.id)?freeTrack(k,at,len,lpress.id):k;
     lpress.el.classList.toggle('clash',free===null);
-    window.trimTip(at*pps(),free===null?'여기는 빈 줄이 없어 놓을 수 없어요':free&&free!==k?`겹쳐서 ${free+1}번 줄에 놓여요`:clock(at,true));}
+    window.trimTip(at*pps(),free===null?'여기는 빈 줄이 없어 놓을 수 없어요':free&&free!==k?`겹쳐서 ${free+1}번 줄에 놓여요`:clock(at,true)+(hit?` · ${hit.label}에 딱 맞음`:''));}
   if(row===mainRow){lpress.target='main';mainRow.classList.add('drop-row');const spot=dropSpot(e.clientX,null);if(spot)spot.el.classList.add(spot.after?'drop-after':'drop-before');lpress.spot=spot;}
   else if(row==='below'){lpress.target=Math.min(MAX_LAYERS,layerBox.children.length+1);}
   else if(row){lpress.target=+row.dataset.track;row.classList.add('drop-row');if(row!==lpress.el.parentElement)row.appendChild(lpress.el);}
   requestAnimationFrame(paint);
 });
 window.addEventListener('pointerup',e=>{
+  if(ltrim||lpress)showGuide(null);
   if(ltrim){const t=ltrim;ltrim=null;window.trimTip(null);t.el.classList.remove('trimming');t.el.querySelectorAll('.trim.on').forEach(x=>x.classList.remove('on'));if(!t.v)return;mutate(s=>{const l=s.layers.find(x=>x.id===t.id);if(l)Object.assign(l,t.v);}).catch(error=>toast(error.message));return;}
   if(!lpress)return;const p=lpress;lpress=null;document.body.classList.remove('clip-moving');window.trimTip(null);p.el.classList.remove('clash');content.querySelectorAll('.drop-row').forEach(r=>r.classList.remove('drop-row'));clearDrop();
   if(!p.moved){layerClick(p.l,e);return;}
   if(p.group){layerBox.querySelectorAll('.moving').forEach(x=>x.classList.remove('moving'));const dt=p.dt||0,dk=p.dk||0;if(Math.abs(dt)<1e-6&&!dk){layout();return;}
     let bumped=0;
     return mutate(s=>{const ids=new Set(p.group.map(x=>x.id)),fixed=s.layers.filter(x=>!ids.has(x.id)),placed=[];
-      for(const x of p.group.slice().sort((a,b)=>a.at-b.at)){const l=s.layers.find(y=>y.id===x.id);if(!l)continue;const at=Math.max(0,Math.round((x.at+snap(dt))*1e5)/1e5),want=x.track+dk,len=layerLen(l);
+      for(const x of p.group.slice().sort((a,b)=>a.at-b.at)){const l=s.layers.find(y=>y.id===x.id);if(!l)continue;const at=Math.max(0,R5(x.at+dt)),want=x.track+dk,len=layerLen(l);
         const k=freeTrack(want,at,len,l.id,[...fixed,...placed]);if(k===null)throw Error('겹치지 않게 놓을 빈 줄이 없어요. 다른 곳으로 옮겨 주세요.');if(k!==want)bumped++;
         l.at=at;l.track=k;placed.push(l);}})
       .then(()=>toast(`${p.group.length}개를 함께 옮겼어요.`+(bumped?` (${bumped}개는 겹쳐서 다른 줄에)`:''))).catch(error=>{toast(error.message);layout();});}
@@ -410,7 +434,7 @@ function showLayer(id){requestAnimationFrame(()=>{const el=layerBox.querySelecto
 function layerClick(l,e){
   if(e.shiftKey||e.ctrlKey||e.metaKey){if(window.__clipPicked&&!focusLayer&&!selectedLayer&&!editMulti.size&&!layerSel.size&&clip())editMulti.add(selected);   // 구간을 누른 뒤 Ctrl+클릭한 소리 조각은 그 구간과 함께 고른다
     if(selectedLayer&&selectedLayer!==l.id)layerSel.add(selectedLayer);selectedLayer=null;layerSel.has(l.id)?layerSel.delete(l.id):layerSel.add(l.id);focusLayer=!editMulti.size;layout();draw();return;}   // Shift·Ctrl+클릭: 여러 개 고르기(구간과 섞어도 됨)
-  const t=timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
+  const t=tool==='blade'?bladeSpot(e).t:timeAt(e.clientX),src=snap(l.start+(t-l.at)*layerSpeed(l));
   if(tool==='blade'&&src>l.start+frame()/2&&src<l.end-frame()/2){hideCut();
     return mutate(s=>{const i=s.layers.findIndex(x=>x.id===l.id);if(i<0)return;const old=s.layers[i];const right={...clone(old),id:uuid(),start:src,at:R5(old.at+(src-old.start)/layerSpeed(old))};old.end=src;s.layers.splice(i+1,0,right);selectedLayer=right.id;}).catch(error=>toast(error.message));}
   editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;window.__clipPicked=false;layout();seekTo(t);draw();
@@ -444,6 +468,41 @@ window.layerOps={
 window.deleteChosen=()=>(editMulti.size>1||layerSel.size)?removeMany():focusLayer&&selectedLayer?removeLayer():removeSelected();
 function removeLayer(){if(!selectedLayer)throw Error('삭제할 레이어를 선택해 주세요.');const id=selectedLayer;selectedLayer=null;focusLayer=false;return mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);});}
 
+// 맞추기: 고른 소리(또는 고른 컷 위의 소리)와 컷의 앞뒤를 한 번에 딱 맞춘다. 소리와 컷을 Ctrl+클릭으로 함께 고르면 그 컷에, 소리만 고르면 가장 가까운 컷에 맞춘다.
+const signed=v=>`${v>0?'+':'−'}${Math.abs(v).toFixed(2)}초`;
+function alignTarget(side,only){if(!project?.state.clips.length)throw Error('먼저 편집할 영상을 올려 주세요.');
+  const ids=only?[only]:selectedLayer?[selectedLayer]:[...layerSel],cs=only?[]:[...editMulti].sort((a,b)=>a-b),index=cs.length?(side==='l'?cs[0]:cs[cs.length-1]):null;
+  let L=layers().filter(l=>ids.includes(l.id));if(L.length)return {L,index};
+  const sound=l=>l.audio_only||project.assets.find(a=>a.id===l.asset_id)?.metadata?.has_video===false,i=index??selected,s=alignKit.soundFor(project.state.clips,layers().filter(sound),i,side);
+  if(!s)throw Error('맞출 소리를 먼저 골라 주세요. 소리 조각을 누르거나, 소리가 깔린 컷을 누르면 돼요.');return {L:[s],index:i};}
+function flash(i,side){const s=alignKit.spans(project.state.clips)[i];if(s)showGuide([side==='l'?s.from:s.to],1200);}
+function alignStart(only){const {L,index}=alignTarget('l',only),r=alignKit.toStart(project.state.clips,L,index);
+  if(Math.abs(r.by)<1e-4){flash(r.clip,'l');toast(`이미 컷 ${r.clip+1} 시작에 딱 맞아 있어요.`);return;}
+  let bumped=0;
+  return mutate(s=>{const to=new Map(r.moves.map(m=>[m.id,m.at])),placed=s.layers.filter(x=>!to.has(x.id));
+    for(const l of s.layers.filter(x=>to.has(x.id)).sort((a,b)=>a.at-b.at)){const k=freeTrack(l.track,to.get(l.id),layerLen(l),l.id,placed);if(k===null)throw Error('그 자리는 다섯 줄 모두 소리·화면이 있어 옮길 수 없어요.');
+      if(k!==l.track)bumped++;l.at=to.get(l.id);l.track=k;placed.push(l);}})
+    .then(()=>{flash(r.clip,'l');showLayer(r.moves[0].id);toast(`소리 시작을 컷 ${r.clip+1} 시작에 맞췄어요. (${signed(r.by)})`+(bumped?` ${bumped}개는 겹쳐서 다른 줄에 놓았어요.`:''));});}
+function alignSoundEnd(only){const {L,index}=alignTarget('r',only),r=alignKit.soundToClip(project.state.clips,L,index);
+  if(!r)throw Error('이 소리와 겹치는 컷 끝이 없어요. 소리를 컷 위로 옮긴 뒤 눌러 주세요.');
+  if(r.short){flash(r.clip,'r');toast(`소리가 컷 ${r.clip+1}보다 ${r.short.toFixed(2)}초 먼저 끝나요. '컷을 소리 끝에'(F)를 누르면 컷을 줄여 맞춰요.`);return;}
+  if(!r.by){flash(r.clip,'r');toast(`이미 컷 ${r.clip+1} 끝에 딱 맞아 있어요.`);return;}
+  return mutate(s=>{const l=s.layers.find(x=>x.id===r.id);if(l)l.end=r.end;}).then(()=>{flash(r.clip,'r');toast(`소리 끝을 컷 ${r.clip+1} 끝에 맞춰 잘랐어요. (${signed(r.by)})`);});}
+function alignClipEnd(only){const {L,index}=alignTarget('r',only),r=alignKit.clipToSound(project.state.clips,L,index,c=>project.assets.find(a=>a.id===c.asset_id)?.metadata?.duration??Infinity);
+  if(!r)throw Error('이 소리와 겹치는 컷 끝이 없어요. 소리를 컷 위로 옮긴 뒤 눌러 주세요.');
+  if(!r.by){flash(r.clip,'r');toast(r.short?`컷 ${r.clip+1}은 원본이 끝나서 더 늘릴 수 없어요. (${r.short.toFixed(2)}초 모자라요)`:`이미 소리 끝에 딱 맞아 있어요.`);return;}
+  return mutate(s=>{s._pin=[...new Set([r.id,...L.map(l=>l.id)])];s.clips[r.clip].end=r.end;})   // 기준이 된 소리는 컷이 바뀌어도 그대로 둔다
+    .then(()=>{flash(r.clip,'r');toast(`컷 ${r.clip+1} 끝을 소리 끝에 맞췄어요. (${signed(r.by)})`+(r.short?` 원본이 ${r.short.toFixed(2)}초 모자라 남은 만큼만 늘렸어요.`:'')+(window.linkOn()?'':' 연결이 꺼져 있어 뒤 소리는 제자리에 있어요.'));});}
+function setMagnet(on){magnet=on;try{localStorage.setItem('studio-magnet',on?'1':'0');}catch{}const b=$('ed-magnet');b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.firstChild.textContent=on?'🧲 자석 켜짐 ':'🧲 자석 꺼짐 ';}
+const alignBox=document.createElement('span');alignBox.className='align-box';
+alignBox.innerHTML='<button type="button" id="ed-magnet" class="ghost link-toggle" title="끌거나 자를 때 컷·소리의 앞뒤와 재생선에 딱 붙어요 (N). Alt를 누른 채 끌면 잠깐 꺼져요.">🧲 자석 <kbd>N</kbd></button>'
+  +'<button type="button" id="ed-align-start" class="ghost" title="고른 소리의 시작을 컷 시작에 맞춰요 (S). 소리와 컷을 Ctrl+클릭으로 함께 고르면 그 컷에, 소리만 고르면 가장 가까운 컷에 맞춰요.">⇤ 앞 맞추기 <kbd>S</kbd></button>'
+  +'<button type="button" id="ed-align-sound" class="ghost" title="컷보다 길게 남은 소리를 컷 끝에 맞춰 잘라요 (D)">소리를 컷 끝에 <kbd>D</kbd></button>'
+  +'<button type="button" id="ed-align-clip" class="ghost" title="컷의 끝을 줄이거나 늘려 소리 끝에 맞춰요 (F). 녹음 길이에 화면을 맞출 때 써요.">컷을 소리 끝에 <kbd>F</kbd></button>';
+document.querySelector('.timeline-heading')?.insertBefore(alignBox,zoomBox);
+bind('ed-magnet','click',()=>{setMagnet(!magnet);toast(magnet?'자석을 켰어요. 컷·소리의 앞뒤에 딱 붙어요.':'자석을 껐어요. 0.01초 단위로 자유롭게 움직여요.');});
+bind('ed-align-start','click',()=>alignStart());bind('ed-align-sound','click',()=>alignSoundEnd());bind('ed-align-clip','click',()=>alignClipEnd());setMagnet(magnet);
+
 // 오른쪽 클릭 메뉴(캡컷처럼): 레이어 줄의 간격 채우기·모든 간격 채우기
 const ctx=document.createElement('div');ctx.className='tl-menu hidden';document.body.appendChild(ctx);
 function hideMenu(){ctx.classList.add('hidden');}
@@ -467,9 +526,10 @@ content.addEventListener('contextmenu',e=>{
   let g=gapAt(k,t);if(!g&&l){const next=rowItems(k).find(x=>x.at>l.at+EPS);if(next)g=gapAt(k,next.at);}
   const gt=g?g.from:t,any=rowItems(k).some((x,i,a)=>i?x.at-(a[i-1].at+layerLen(a[i-1]))>1e-4:x.at>1e-4);
   ctx.innerHTML=`<button data-m="gap" ${g?'':'disabled'}>간격 채우기${g?` <small>${g.size.toFixed(2)}초</small>`:''}</button><button data-m="all" ${any?'':'disabled'}>모든 간격 채우기</button>`+
-    (l?`<hr><button data-m="sel">선택</button><button data-m="del">삭제</button>`:'');
+    (l?`<hr><button data-m="a-start">앞을 컷 시작에 맞추기</button><button data-m="a-sound">소리를 컷 끝에 맞춰 자르기</button><button data-m="a-clip">컷을 소리 끝에 맞추기</button><hr><button data-m="sel">선택</button><button data-m="del">삭제</button>`:'');
   ctx.onclick=ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;hideMenu();const m=b.dataset.m;
     if(m==='gap')fillGap(k,gt);else if(m==='all')fillAll(k);
+    else if(m.startsWith('a-'))Promise.resolve().then(()=>({'a-start':alignStart,'a-sound':alignSoundEnd,'a-clip':alignClipEnd})[m](l.id)).catch(error=>toast(error.message));
     else if(m==='sel'){editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();draw();}
     else if(m==='del'){const id=l.id;if(selectedLayer===id)selectedLayer=null;layerSel.delete(id);mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);}).catch(error=>toast(error.message));}};
   ctx.classList.remove('hidden');const w=ctx.offsetWidth,h=ctx.offsetHeight;
@@ -584,6 +644,10 @@ document.addEventListener('keydown',e=>{
   if(key==='b')return run(()=>setTool('blade'));
   if(key==='a')return run(()=>setTool('select'));
   if(key==='e'||key==='q'||key==='w')return run(()=>window.layerCut(key)??(key==='e'?splitHere():key==='q'?trimHead():trimTail()));   // 소리 조각을 골랐으면 그 조각, 아니면 영상 구간
+  if(key==='s')return run(()=>alignStart());
+  if(key==='d')return run(()=>alignSoundEnd());
+  if(key==='f')return run(()=>alignClipEnd());
+  if(key==='n')return run(()=>$('ed-magnet').click());
   if(key==='Escape'&&(editMulti.size||layerSel.size||selectedLayer))return run(()=>{editMulti.clear();layerSel.clear();selectedLayer=null;focusLayer=false;draw();});   // Esc: 선택 풀기
   if(key==='Delete'||key==='Backspace')return run(()=>window.deleteChosen());
   if(key===' ')return run(()=>{if(pendingSeek?.play){pendingSeek.play=false;return;}if(!p.paused)return p.pause();if(!p.src&&project.state.clips.length)seekTo(0);return p.play();});
