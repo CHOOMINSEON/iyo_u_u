@@ -1,0 +1,44 @@
+const assert=require('assert');const A=require('../../web/align.js');
+// 컷 3개: 0~3, 3~5, 5~9초
+const clips=[{id:'a',start:0,end:3},{id:'b',start:5,end:7},{id:'c',start:10,end:14}];
+const L=(id,at,len,x={})=>({id,at,start:1,end:1+len,label:id,...x});
+const near=(a,b,m)=>assert(Math.abs(a-b)<1e-6,`${m||''} ${a} != ${b}`);
+
+// 붙을 자리: 가까운 쪽, 같은 거리면 컷이 먼저, 자석 거리 밖이면 없음
+const P=A.points(clips,[L('s1',3.02,1),L('s2',6,1)],{skip:['s2'],head:4.5});
+assert.equal(A.nearest(2.99,P,.1,'l').label,'컷 2 시작');
+assert.equal(A.nearest(2.99,P,.1,'r').label,'컷 1 끝');
+assert.equal(A.nearest(4.47,P,.1).label,'재생선');
+assert.equal(A.nearest(4.05,P,.1).label,"'s1' 끝");
+assert.equal(A.nearest(6,P,.1),null,'자기 자신에는 붙지 않는다');
+assert.equal(A.nearest(8.95,P,.1,'r').label,'컷 3 끝');
+
+// 딱 붙었는지 표시
+assert.deepEqual(A.touching(clips,L('x',3,2)),{l:true,r:true});
+assert.deepEqual(A.touching(clips,L('x',3.004,1.5)),{l:true,r:false});
+assert.deepEqual(A.touching(clips,L('x',3.02,1.98)),{l:false,r:true});
+
+// 앞 맞추기: 가장 가까운 컷 시작으로, 여러 개는 간격 그대로
+let r=A.toStart(clips,[L('x',3.3,1),L('y',4.5,.5)]);
+assert.equal(r.clip,1);near(r.moves[0].at,3);near(r.moves[1].at,4.2);
+r=A.toStart(clips,[L('x',3.3,1)],2);near(r.moves[0].at,5,'고른 컷이 먼저');
+near(A.toStart(clips,[L('x',.4,1)]).moves[0].at,0);
+
+// 소리를 컷 끝에: 넘친 뒤만 자른다(배속 소리도), 짧으면 그대로 두고 알려 준다
+r=A.soundToClip(clips,[L('x',3.2,2.1)]);assert.equal(r.clip,1);near(r.end,2.8);near(r.by,-.3);
+r=A.soundToClip(clips,[L('x',3.2,4.2,{speed:2})]);near(r.end,1+1.8*2);
+r=A.soundToClip(clips,[L('x',3.2,1.5)]);assert.equal(r.end,undefined);near(r.short,.3);
+assert.equal(A.soundToClip(clips,[L('x',3,2)]).by,0);
+
+// 컷을 소리 끝에: 줄이기·늘리기, 원본이 모자라면 남은 만큼만
+r=A.clipToSound(clips,[L('x',3,1.6)]);assert.equal(r.clip,1);near(r.end,6.6);near(r.by,-.4);
+r=A.clipToSound(clips,[L('x',0,3.25)]);assert.equal(r.clip,0,'살짝 넘친 소리는 앞 컷을 늘린다');near(r.end,3.25);near(r.by,.25);
+r=A.clipToSound(clips,[L('x',0,3.25)],null,()=>3.1);near(r.end,3.1);near(r.short,.15);
+r=A.clipToSound([{start:0,end:4,speed:2}],[L('x',0,1.5)]);near(r.end,3);near(r.by,-.5);
+assert.equal(A.clipToSound(clips,[L('x',3,2)]).by,0);
+r=A.clipToSound(clips,[L('x',1,1),L('y',4,.7)]);assert.equal(r.id,'y','여러 개면 가장 늦게 끝나는 소리');
+
+// 컷만 골랐을 때 함께 맞출 소리
+assert.equal(A.soundFor(clips,[L('x',2,1.5),L('y',3.1,1.7)],1,'r').id,'y');
+assert.equal(A.soundFor(clips,[L('x',0,1)],1,'l'),null);
+console.log('ok');

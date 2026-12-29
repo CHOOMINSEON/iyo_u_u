@@ -410,3 +410,13 @@ body.marqueeing,body.marqueeing *{user-select:none;cursor:crosshair!important}
 .guided-workflow h4{margin:8px 0 2px;font-size:12px}
 .guided-workflow .wf-checks{display:flex;flex-direction:column;gap:.15rem}
 .guided-workflow .wf-common{margin-top:.4rem}
+
+/* 맞추기: 자석·맞춤선, 컷 경계에 딱 붙은 소리 끝 표시 */
+.align-box{display:inline-flex;align-items:center;gap:4px;margin-left:12px}
+.align-box button{padding:4px 9px;font-size:12px;white-space:nowrap}
+.align-box kbd{font:inherit;font-size:10px;border:1px solid #6a6c74;border-radius:3px;padding:0 4px;margin-left:2px;opacity:.8}
+.snapline{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #5ff0e2;box-shadow:0 0 6px #5ff0e2aa;pointer-events:none;z-index:8}
+.snapline.hidden{display:none}
+.cutline.snapped{border-left:2px solid #5ff0e2}.cutline.snapped span{background:#5ff0e2;color:#0c2b29}
+.layer-clip.fit-l::before,.layer-clip.fit-r::after{content:"";position:absolute;top:0;bottom:0;width:3px;background:#5ff0e2;z-index:3;pointer-events:none}
+.layer-clip.fit-l::before{left:0}.layer-clip.fit-r::after{right:0}

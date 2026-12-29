@@ -46,6 +46,7 @@ function remember(state){history.push(clone(state));if(history.length>40)history
 window.linkOn=()=>localStorage.getItem('studio-link')!=='0';
 function followClips(old,next){
   const fresh=new Set(next._fresh||[]);delete next._fresh;   // 레이어에서 올린 구간처럼 '새 화면'인 구간: 다른 구간의 소리를 복사해 오지 않는다
+  const pin=new Set(next._pin||[]);delete next._pin;   // '컷을 소리 끝에'처럼 기준이 된 소리: 컷이 바뀌어도 자르거나 옮기지 않는다
   if(!window.linkOn())return 0;
   const f=next.fps||30,F=v=>Math.round(v*1e5)/1e5,EP=1e-6;   // 위치는 프레임으로 반올림하지 않는다(배속 조각 끝이 프레임 사이에 있어도 붙은 채로, 안 바뀐 레이어가 0.007초씩 밀리지 않게)
   const list=st=>{const out=[];let o=0;for(const c of st.clips||[]){const len=clipLen(c);out.push({c,o,len});o+=len;}return {out,total:o};};
@@ -66,7 +67,7 @@ function followClips(old,next){
     return res;}
   let changed=0;const out=[];
   for(const l of next.layers||[]){const p=(old.layers||[]).find(x=>x.id===l.id);
-    if(!p||!same(p,l)){out.push(l);continue;}
+    if(!p||!same(p,l)||pin.has(l.id)){out.push(l);continue;}
     const ls=l.speed||1,len=(l.end-l.start)/ls,pieces=[];
     let x=l.at;const end=l.at+len;
     // 밑의 화면 속도만 바뀐 경우: 대사를 자르지 않고 시작 지점만 따라 통째로 옮긴다
@@ -95,7 +96,7 @@ function followClips(old,next){
     const na=out.find(x=>x.id===a.id),nb=out.find(x=>x.id===b.id);if(!na||!nb||na.track!==nb.track)continue;
     const e=F(na.at+lenOf(na));if(nb.at<e-1e-4&&nb.at>=na.at){nb.at=e;changed++;}}
   // 마지막 안전장치: 이번에 따라 움직인 레이어가 같은 줄의 다른 레이어와 겹치면 빈 줄로 옮긴다(캡컷처럼 겹친 소리는 다른 줄로)
-  const keptIds=new Set((next.layers||[]).filter(l=>{const p=(old.layers||[]).find(x=>x.id===l.id);return !p||!same(p,l);}).map(l=>l.id));
+  const keptIds=new Set((next.layers||[]).filter(l=>{const p=(old.layers||[]).find(x=>x.id===l.id);return !p||!same(p,l)||pin.has(l.id);}).map(l=>l.id));
   const LEN=l=>(l.end-l.start)/(l.speed||1),hit=(a,b)=>a!==b&&a.track===b.track&&a.at<b.at+LEN(b)-0.6/f&&b.at<a.at+LEN(a)-0.6/f;   // 한 프레임보다 작은 맞닿음은 겹침으로 보지 않는다(이어진 소리가 다른 줄로 튀지 않게)
   let stuck=0;const order=out.slice().sort((a,b)=>(keptIds.has(b.id)?1:0)-(keptIds.has(a.id)?1:0)||a.at-b.at),placed=[];
   for(const l of order){if(placed.some(x=>hit(x,l))){const MAXT=5;let k0=null;for(let d=1;d<=MAXT*2&&k0===null;d++){const k=l.track+(d%2?Math.ceil(d/2):-Math.ceil(d/2));if(k<1||k>MAXT)continue;if(!placed.some(x=>hit(x,{...l,track:k})))k0=k;}
