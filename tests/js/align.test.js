@@ -62,4 +62,9 @@ r=A.dropDetached(M,[V('x',0,0,3,{audio_only:undefined})],[0],nu);assert.equal(r.
 r=A.dropDetached(M,[V('x',7,0,3,{from_clip:'a'})],[0],nu);assert.equal(r.layers.length,0);assert.equal(r.removed,1);
 r=A.dropDetached(M,[V('x',0,0,5,{from_clip:'a'})],[0],nu);assert.equal(r.layers.length,1);near(r.layers[0].at,3);assert.equal(r.layers[0].from_clip,undefined);
 r=A.dropDetached(M,[V('x',0,0,5,{from_clip:'a'})],[1],nu);assert.equal(r.layers.length,1);near(r.layers[0].at,0);near(r.layers[0].end,3);
+
+// 간격 채우기: 바로 뒤 조각 하나만 옮기고, 함께 당기기를 고르면 그 줄의 뒤 조각을 모두 옮긴다
+const G=[L('p',0,1,{track:1}),L('q',2.5,1,{track:1}),L('r',3.5,1,{track:1}),L('s',6,1,{track:1}),L('t',2.5,1,{track:2})];
+assert.deepEqual(A.closeGap(G,1,{from:2.5,size:1.5}),[{id:'q',at:1}]);
+assert.deepEqual(A.closeGap(G,1,{from:2.5,size:1.5},true),[{id:'q',at:1},{id:'r',at:2},{id:'s',at:4.5}]);
 console.log('ok');

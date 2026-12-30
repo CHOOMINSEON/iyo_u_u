@@ -63,6 +63,8 @@ function dropDetached(clips,layers,idx,newId,min=1/30){const S=spans(clips),pick
     removed++;const {from_clip,...rest}=l;
     joined.filter(([p,q])=>q-p>=min-1e-6).forEach(([p,q],n)=>out.push({...rest,id:n?newId():l.id,at:R5(p),start:R5(l.start+(p-a)*k),end:R5(l.start+(q-a)*k)}));}
   return {layers:out,removed};}
-const api={spans,points,nearest,touching,soundFor,toStart,soundToClip,clipToSound,carry,dropDetached,TOUCH};
+// 간격 채우기: 간격 바로 뒤 조각 하나만 앞 조각 끝에 붙인다(그 뒤 조각은 제자리). all이면 그 줄의 뒤 조각을 모두 같은 만큼 당긴다
+function closeGap(layers,track,gap,all=false){return layers.filter(l=>l.track===track&&l.at>=gap.from-1e-4&&(all||l.at<=gap.from+1e-4)).map(l=>({id:l.id,at:R5(Math.max(0,l.at-gap.size))}));}
+const api={spans,points,nearest,touching,soundFor,toStart,soundToClip,clipToSound,carry,dropDetached,closeGap,TOUCH};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.alignKit=api;
 })(typeof window!=='undefined'?window:globalThis);
