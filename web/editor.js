@@ -515,13 +515,13 @@ const ctx=document.createElement('div');ctx.className='tl-menu hidden';document.
 function hideMenu(){ctx.classList.add('hidden');}
 const rowItems=k=>layers().filter(x=>x.track===k).sort((a,b)=>a.at-b.at);
 const R5=v=>Math.round(v*1e5)/1e5;
-// t 위치의 빈 간격(또는 t에서 시작하는 구간 바로 앞 간격)을 없애고 뒤 구간들을 그만큼 당긴다
+// t 위치의 빈 간격(또는 t에서 시작하는 조각 바로 앞 간격)
 function gapAt(k,t){const items=rowItems(k);let prevEnd=0;
   for(const x of items){if(x.at>=t-EPS||(t>=prevEnd&&t<x.at)){const g=x.at-prevEnd;return g>1e-4?{from:x.at,size:g}:null;}prevEnd=Math.max(prevEnd,x.at+layerLen(x));}
   return null;}
-function fillGap(k,t){const g=gapAt(k,t);if(!g){toast('채울 간격이 없어요.');return;}
-  return mutate(s=>{for(const l of s.layers||[])if(l.track===k&&l.at>=g.from-EPS)l.at=R5(Math.max(0,l.at-g.size));})
-    .then(()=>toast(`간격 ${g.size.toFixed(2)}초를 채웠어요.`)).catch(error=>toast(error.message));}
+function fillGap(k,t,all=false){const g=gapAt(k,t);if(!g){toast('채울 간격이 없어요.');return;}let n=0;
+  return mutate(s=>{const m=new Map(alignKit.closeGap(s.layers||[],k,g,all).map(x=>[x.id,x.at]));n=m.size;for(const l of s.layers||[])if(m.has(l.id))l.at=m.get(l.id);})
+    .then(()=>toast(all?`간격 ${g.size.toFixed(2)}초를 채우고 뒤 조각까지 ${n}개를 함께 당겼어요.`:`이 조각만 ${g.size.toFixed(2)}초 앞으로 붙였어요. 뒤 조각은 그대로예요.`)).catch(error=>toast(error.message));}
 function fillAll(k){const items=rowItems(k);if(items.length<2&&!(items[0]?.at>1e-4)){toast('채울 간격이 없어요.');return;}
   let cur=items[0].at,n=0;const plan=items.map(x=>{const at=R5(cur);if(Math.abs(at-x.at)>1e-4)n++;cur=at+layerLen(x);return [x.id,at];});
   if(!n){toast('채울 간격이 없어요.');return;}
@@ -532,10 +532,10 @@ content.addEventListener('contextmenu',e=>{
   e.preventDefault();const k=+row.dataset.track,l=el?layers().find(x=>x.id===el.dataset.layer):null,t=l?l.at:timeAt(e.clientX);
   let g=gapAt(k,t);if(!g&&l){const next=rowItems(k).find(x=>x.at>l.at+EPS);if(next)g=gapAt(k,next.at);}
   const gt=g?g.from:t,any=rowItems(k).some((x,i,a)=>i?x.at-(a[i-1].at+layerLen(a[i-1]))>1e-4:x.at>1e-4);
-  ctx.innerHTML=`<button data-m="gap" ${g?'':'disabled'}>간격 채우기${g?` <small>${g.size.toFixed(2)}초</small>`:''}</button><button data-m="all" ${any?'':'disabled'}>모든 간격 채우기</button>`+
+  ctx.innerHTML=`<button data-m="gap" ${g?'':'disabled'}>간격 채우기${g?` <small>${g.size.toFixed(2)}초</small>`:''}</button><button data-m="gap-all" ${g?'':'disabled'}>간격 채우고 뒤 조각도 함께 당기기</button><button data-m="all" ${any?'':'disabled'}>모든 간격 채우기</button>`+
     (l?`<hr><button data-m="a-start">앞을 컷 시작에 맞추기</button><button data-m="a-sound">소리를 컷 끝에 맞춰 자르기</button><button data-m="a-clip">컷을 소리 끝에 맞추기</button><hr><button data-m="sel">선택</button><button data-m="del">삭제</button>`:'');
   ctx.onclick=ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;hideMenu();const m=b.dataset.m;
-    if(m==='gap')fillGap(k,gt);else if(m==='all')fillAll(k);
+    if(m==='gap'||m==='gap-all')fillGap(k,gt,m==='gap-all');else if(m==='all')fillAll(k);
     else if(m.startsWith('a-'))Promise.resolve().then(()=>({'a-start':alignStart,'a-sound':alignSoundEnd,'a-clip':alignClipEnd})[m](l.id)).catch(error=>toast(error.message));
     else if(m==='sel'){editMulti.clear();layerSel.clear();selectedLayer=l.id;focusLayer=true;layout();draw();}
     else if(m==='del'){const id=l.id;if(selectedLayer===id)selectedLayer=null;layerSel.delete(id);mutate(s=>{s.layers=(s.layers||[]).filter(x=>x.id!==id);}).catch(error=>toast(error.message));}};
