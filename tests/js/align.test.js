@@ -41,4 +41,25 @@ r=A.clipToSound(clips,[L('x',1,1),L('y',4,.7)]);assert.equal(r.id,'y','여러 �
 // 컷만 골랐을 때 함께 맞출 소리
 assert.equal(A.soundFor(clips,[L('x',2,1.5),L('y',3.1,1.7)],1,'r').id,'y');
 assert.equal(A.soundFor(clips,[L('x',0,1)],1,'l'),null);
+
+// 잘라내기·복사: 고른 컷 위의 소리만 그 컷에서의 자리 그대로 담는다
+r=A.carry(clips,[L('x',3,2,{from_clip:'b'}),L('y',0,3),L('z',4.5,2)],[1]);assert.deepEqual(r.map(l=>l.id),['x','z']);
+near(r[0].at,0);near(r[0].end,3);assert.equal(r[0].from_clip,'b');near(r[1].at,1.5);near(r[1].end-r[1].start,.5,'옆 컷에 걸친 부분은 빼고');
+r=A.carry(clips,[L('z',2,4)],[0,1,2]);assert.equal(r.length,1,'이어진 컷에 걸친 소리는 하나로');near(r[0].at,2);near(r[0].end,5);
+r=A.carry(clips,[L('z',2,4)],[0,2]);assert.equal(r.length,2);near(r[1].at,3);near(r[1].start,4);near(r[1].end,5);
+r=A.carry(clips,[L('v',3.5,1,{speed:2,start:4,end:6})],[1]);near(r[0].at,.5);near(r[0].start,4);near(r[0].end,6);
+assert.equal(A.carry(clips,[L('z',2,1.01)],[1]).length,0,'한 프레임도 안 되는 조각은 버린다');
+
+// 오디오 되돌리기: 편집 목록으로 넣은 소리(from_clip 없음)도 그 컷과 같은 말이면 뺀다
+const M=[{id:'a',asset_id:'v',start:0,end:3,mute:true},{id:'b',asset_id:'v',start:3,end:5,mute:true},{id:'c',asset_id:'w',start:10,end:14,mute:true}];
+const V=(id,at,start,end,x={})=>({id,asset_id:'v',audio_only:true,at,start,end,...x});let nid=0;const nu=()=>'n'+(++nid);
+r=A.dropDetached(M,[V('x',0,0,3),V('y',3,3,5)],[0],nu);assert.equal(r.removed,1);assert.deepEqual(r.layers.map(l=>l.id),['y']);
+r=A.dropDetached(M,[V('x',0,0,5)],[0],nu);assert.equal(r.layers.length,1,'옆 컷까지 이어진 소리는 옆 컷 부분을 남긴다');near(r.layers[0].at,3);near(r.layers[0].start,3);near(r.layers[0].end,5);
+r=A.dropDetached(M,[V('x',.3,.1,2.8)],[0],nu);assert.equal(r.layers.length,0,'살짝 어긋나 있어도 같은 말이면 뺀다');
+r=A.dropDetached(M,[V('x',5,20,24),V('y',3,4.5,6.5)],[1,2],nu);assert.equal(r.removed,0,'다른 말이면 그대로 둔다');assert.equal(r.layers.length,2);
+r=A.dropDetached(M,[V('x',0,0,3,{audio_only:undefined})],[0],nu);assert.equal(r.removed,0,'화면이 있는 레이어는 건드리지 않는다');
+// 앱에서 떼어 낸 소리: 옮겨 놓았어도 지운다. 떼어 낸 뒤 컷을 둘로 잘랐으면 고르지 않은 쪽 소리는 남긴다
+r=A.dropDetached(M,[V('x',7,0,3,{from_clip:'a'})],[0],nu);assert.equal(r.layers.length,0);assert.equal(r.removed,1);
+r=A.dropDetached(M,[V('x',0,0,5,{from_clip:'a'})],[0],nu);assert.equal(r.layers.length,1);near(r.layers[0].at,3);assert.equal(r.layers[0].from_clip,undefined);
+r=A.dropDetached(M,[V('x',0,0,5,{from_clip:'a'})],[1],nu);assert.equal(r.layers.length,1);near(r.layers[0].at,0);near(r.layers[0].end,3);
 console.log('ok');
