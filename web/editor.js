@@ -28,17 +28,23 @@ function removeSelected(){
 }
 function duplicate(){const i=selected;if(!project?.state.clips[i])throw Error('복제할 구간을 선택해 주세요.');return mutate(s=>s.clips.splice(i+1,0,{...clone(s.clips[i]),id:uuid()}));}
 // 복사·잘라내기·붙여넣기: 선택한 구간(Shift+클릭으로 여러 개)을 복사해 선택한 구간 뒤에 붙인다.
-let clipBuffer=[];
+// 연결이 켜져 있으면 그 컷 위의 소리·레이어 조각도 같이 담아 둔다(잘라내면 원래 자리의 소리가 지워져 나중에 가져올 곳이 없다)
+let clipBuffer=[],clipSounds=null;
 function chosen(){const set=editMulti.size?[...editMulti].sort((a,b)=>a-b):[selected];const clips=set.map(i=>project?.state.clips[i]).filter(Boolean);if(!clips.length)throw Error('복사할 구간을 선택해 주세요.');return {set,clips};}
-window.clearClipBuffer=()=>{clipBuffer=[];};
-function copyClips(){const {clips}=chosen();clipBuffer=clips.map(c=>clone(c));window.layerOps?.forgetBuffer();toast(`구간 ${clipBuffer.length}개를 복사했어요. Ctrl+V로 붙여넣어요.`);}
+window.clearClipBuffer=()=>{clipBuffer=[];clipSounds=null;};
+function copyClips(){const {set,clips}=chosen();clipBuffer=clips.map(c=>clone(c));clipSounds=window.linkOn()?alignKit.carry(project.state.clips,project.state.layers||[],set.filter(i=>project.state.clips[i]),frame()).map(l=>clone(l)):null;window.layerOps?.forgetBuffer();toast(`구간 ${clipBuffer.length}개를 복사했어요. Ctrl+V로 붙여넣어요.`);}
 function cutClips(){copyClips();return removeSelected();}
 function pasteClips(){
   if(!clipBuffer.length)throw Error('복사한 구간이 없어요. 구간을 선택하고 Ctrl+C를 눌러 주세요.');
   const missing=clipBuffer.find(c=>!project.assets.some(a=>a.id===c.asset_id||false));
   if(missing)throw Error('복사한 구간의 원본이 이 프로젝트에 없어요.');
   const at=project.state.clips.length?selected+1:0,n=clipBuffer.length;
-  return mutate(s=>s.clips.splice(at,0,...clipBuffer.map(c=>({...clone(c),id:uuid()})))).then(()=>{editMulti.clear();selectClip(Math.min(at+n-1,project.state.clips.length-1),false);toast(`구간 ${n}개를 붙여넣었어요.`);});
+  const sounds=window.linkOn()?clipSounds:null,has=new Set(project.assets.map(a=>a.id));
+  return mutate(s=>{const ids=new Map(),add=clipBuffer.map(c=>{const id=uuid();ids.set(c.id,id);return {...clone(c),id};}),from=s.clips.slice(0,at).reduce((t,c)=>t+clipLen(c),0);
+    s.clips.splice(at,0,...add);if(!sounds)return;
+    s._fresh=add.map(c=>c.id);   // 담아 둔 소리를 그대로 깔므로 옆 컷의 소리를 또 복사해 오지 않는다
+    s.layers=[...(s.layers||[]),...sounds.filter(l=>has.has(l.asset_id)).map(l=>({...clone(l),id:uuid(),at:Math.round((from+l.at)*1e5)/1e5,...(ids.has(l.from_clip)?{from_clip:ids.get(l.from_clip)}:{})}))];
+  }).then(()=>{editMulti.clear();selectClip(Math.min(at+n-1,project.state.clips.length-1),false);toast(`구간 ${n}개를 붙여넣었어요.`);});
 }
 window.editorOps={splitHere,trimHead,trimTail};   // 편집 채팅에서 사용
 // 도구 버튼도 단축키와 똑같이: 소리 조각을 골랐으면 그 조각에, 아니면 영상 구간에
@@ -105,7 +111,7 @@ window.addEventListener('pointercancel',()=>{if(!press)return;press.els.forEach(
 
 // 양끝 끌어서 길이 조절(원본 시간 기준, 프레임 단위로 맞춤)
 track().addEventListener('pointerdown',e=>{
-  const h=e.target.closest('.trim');if(!h)return;const b=h.closest('[data-clip]'),i=+b.dataset.clip,c=project.state.clips[i];
+  if(e.button!==0)return;const h=e.target.closest('.trim');if(!h)return;const b=h.closest('[data-clip]'),i=+b.dataset.clip,c=project.state.clips[i];
   e.preventDefault();e.stopPropagation();b.draggable=false;h.setPointerCapture?.(e.pointerId);
   trimming={i,side:h.dataset.trim,x:e.clientX,width:b.getBoundingClientRect().width,left:b.offsetLeft,len:c.end-c.start,start:c.start,end:c.end,el:b,dt:0};b.classList.add('trimming');h.classList.add('on');hideCut();
 });
@@ -246,7 +252,8 @@ function renderLayers(){
 function layout(){
   if(!project)return;const p=pps(),far=Math.max(total(),...layers().map(l=>l.at+layerLen(l)));content.style.width=Math.floor(far*p+30)+'px';   // 기본 줄 끝 뒤로 밀린 소리도 보이게
   let off=0;track().querySelectorAll('[data-clip]').forEach(el=>{const c=project.state.clips[+el.dataset.clip];if(!c)return;const len=clipLen(c);
-    el.style.left=(off*p)+'px';el.style.width=Math.max(3,len*p-2)+'px';off+=len;});
+    const w=Math.max(3,len*p-2);el.style.left=(off*p)+'px';el.style.width=w+'px';off+=len;
+    el.classList.toggle('narrow',w<40);el.classList.toggle('tiny',w<20);});   // 얇은 컷은 양끝 손잡이가 컷과 옆 컷까지 덮어 엉뚱한 컷이 눌리므로 줄이거나 없앤다
   renderLayers();
   layerBox.querySelectorAll('[data-layer]').forEach(el=>{const l=layers().find(x=>x.id===el.dataset.layer);if(!l)return;
     const w=Math.max(3,layerLen(l)*p-2);el.style.left=(l.at*p)+'px';el.style.width=w+'px';
@@ -788,8 +795,8 @@ setInterval(()=>{if(!project||restored===project.id)return;restored=project.id;
           ...(clipSpeed(c)!==1?{speed:clipSpeed(c)}:{}),...(c.volume!=null&&c.volume!==1?{volume:c.volume}:{}),...(c.denoise?{denoise:true}:{})});   // 배속·소리 크기·노이즈 제거도 그대로 옮긴다
         c.mute=true;made++;}
       if(!made)throw Error('이미 소리를 떼어 낸 구간이에요.');}).then(()=>toast('소리를 레이어 줄로 떼어 냈어요. 화면과 따로 편집할 수 있어요.'));}
-  function restore(){const idx=targets();return mutate(s=>{const ids=new Set(idx.map(i=>s.clips[i].id));
-      for(const i of idx)delete s.clips[i].mute;s.layers=(s.layers||[]).filter(l=>!(l.audio_only&&ids.has(l.from_clip)));}).then(()=>toast('떼어 낸 소리를 지우고 구간 소리를 다시 켰어요.'));}
+  function restore(){const idx=targets();let removed=0;return mutate(s=>{const r=alignKit.dropDetached(s.clips,s.layers||[],idx,uuid,1/(s.fps||30));removed=r.removed;s.layers=r.layers;
+      for(const i of idx)delete s.clips[i].mute;}).then(()=>toast(removed?'떼어 낸 소리를 지우고 구간 소리를 다시 켰어요.':'구간 소리를 다시 켰어요. 이 구간에서 떼어 낸 소리는 없어서 위에 깔린 소리는 그대로 뒀어요.'));}
   btn.addEventListener('click',()=>{(btn.dataset.mode==='restore'?restore():extract()).catch(e=>toast(e.message));});
   document.addEventListener('keydown',e=>{if(window.shortcutKey(e)!=='r')return;if(e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.isContentEditable||t.tagName==='INPUT'&&!['checkbox','radio','range','button'].includes(t.type)))return;e.preventDefault();btn.click();});
   (window.layoutHooks=window.layoutHooks||[]).push(refresh);

@@ -42,6 +42,27 @@ function clipToSound(clips,picked,index=null,sourceEnd=()=>Infinity){const S=spa
   const c=clips[i],e=l.at+span(l),want=c.start+(e-S[i].from)*(c.speed||1),max=sourceEnd(c);if(want<c.start+.1)return null;
   const end=R2(Math.min(want,max)),short=want>max+TOUCH?R2((want-max)/(c.speed||1)):0,by=R2((end-c.end)/(c.speed||1));
   return {clip:i,id:l.id,by:Math.abs(e-S[i].to)<TOUCH?0:by,end,short};}
-const api={spans,points,nearest,touching,soundFor,toStart,soundToClip,clipToSound,TOUCH};
+// 고른 컷 위에 깔린 소리·레이어 조각(잘라내기·복사용). at은 고른 컷만 이어 붙였을 때의 시간이고, 이어진 컷에 걸친 조각은 하나로 둔다
+function carry(clips,layers,idx,min=1/30){const S=spans(clips),out=[];let o=0;
+  for(const i of idx){const s=S[i];for(const l of layers){const k=l.speed||1,x0=Math.max(l.at,s.from),x1=Math.min(l.at+span(l),s.to);if(x1-x0<1e-6)continue;
+      const at=o+x0-s.from,start=l.start+(x0-l.at)*k,end=l.start+(x1-l.at)*k,m=out.find(p=>p.src===l.id&&Math.abs(p.at+(p.end-p.start)/k-at)<2e-3&&Math.abs(p.end-start)<2e-3);
+      if(m)m.end=end;else out.push({src:l.id,at,start,end});}
+    o+=s.to-s.from;}
+  return out.filter(p=>(p.end-p.start)/(layers.find(l=>l.id===p.src).speed||1)>=min-1e-6).map(({src,at,start,end})=>({...layers.find(l=>l.id===src),at:R5(at),start:R5(start),end:R5(end)}));}
+// 오디오 되돌리기: 소리를 다시 켤 컷(idx)에서 떼어 낸 소리를 뺀다. 앱에서 떼어 낸 것(from_clip)뿐 아니라 편집 목록으로 넣은 것도
+// 그 컷 위에서 같은 말(원본 구간이 절반 넘게 같음)이면 뺀다. 옆 컷까지 이어진 소리는 고른 컷 위 부분만 빼고 나머지는 남긴다
+function dropDetached(clips,layers,idx,newId,min=1/30){const S=spans(clips),pick=new Set(idx),ids=new Set(idx.map(i=>clips[i].id));let removed=0;
+  const over=(l,i)=>{const c=clips[i],k=l.speed||1,x0=Math.max(l.at,S[i].from),x1=Math.min(l.at+span(l),S[i].to);if(x1-x0<1e-6||l.asset_id!==c.asset_id)return null;
+    const u0=l.start+(x0-l.at)*k,u1=l.start+(x1-l.at)*k;return Math.min(u1,c.end)-Math.max(u0,c.start)>(u1-u0)/2?[x0,x1]:null;};
+  const out=[];for(const l of layers){if(!l.audio_only){out.push(l);continue;}
+    const a=l.at,b=l.at+span(l),k=l.speed||1,mine=ids.has(l.from_clip),hit=[],others=[];
+    clips.forEach((c,i)=>{if(!pick.has(i)&&!(mine&&c.mute))return;const r=over(l,i);if(r)(pick.has(i)?hit:others).push(r);});
+    if(!mine&&!hit.length){out.push(l);continue;}
+    let keep=mine?others:[[a,b]];if(!mine)for(const [x0,x1] of hit)keep=keep.flatMap(([p,q])=>x1<=p||x0>=q?[[p,q]]:[[p,x0],[x1,q]]);
+    const joined=[];for(const [p,q] of keep){const m=joined[joined.length-1];if(m&&p-m[1]<2e-3)m[1]=q;else joined.push([p,q]);}
+    removed++;const {from_clip,...rest}=l;
+    joined.filter(([p,q])=>q-p>=min-1e-6).forEach(([p,q],n)=>out.push({...rest,id:n?newId():l.id,at:R5(p),start:R5(l.start+(p-a)*k),end:R5(l.start+(q-a)*k)}));}
+  return {layers:out,removed};}
+const api={spans,points,nearest,touching,soundFor,toStart,soundToClip,clipToSound,carry,dropDetached,TOUCH};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.alignKit=api;
 })(typeof window!=='undefined'?window:globalThis);
