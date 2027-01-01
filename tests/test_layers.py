@@ -149,7 +149,7 @@ def test_layer_sound_opens_and_closes_without_a_click(mixer, speed, denoise):
     assert np.abs(np.diff(x)).max() < SLOPE * 1.5         # 페이드가 없으면 0.3~0.5씩 튄다
     heard = np.flatnonzero(np.abs(x) > .01) / RATE
     assert abs(heard[-1] - (at + (end - start) / speed)) < .002     # 끝 자리 그대로(느린 배속에서도 뒤가 잘리지 않는다)
-    assert abs(heard[0] - at - denoise * media.DENOISE_LAG) < .002  # 놓은 자리 그대로(노이즈 제거는 원래 0.025초 늦게 나온다)
+    assert abs(heard[0] - at) < .002                      # 놓은 자리 그대로(노이즈 제거를 켜도)
     middle = x[round((at + .1) * RATE):round((at + .35) * RATE)]
     assert np.abs(middle).max() == pytest.approx(LEVEL, rel=.03)    # 크기 그대로
 
@@ -172,7 +172,7 @@ def test_seam_stays_level_with_speed_volume_or_denoise(mixer, change):
     seam = first['at'] + .62 / first.get('speed', 1)
     x = mixer(first, {'start': 1.63, 'end': 2.2, 'at': round(seam, 5), **change})
     assert np.abs(np.diff(x[:round((seam + .1) * RATE)])).max() < SLOPE * 1.5
-    assert quietest(x, seam - .01, seam + .035) > .5 * quietest(x, seam + .04, seam + .07)   # 단순 페이드면 거의 0까지 꺼진다
+    assert quietest(x, seam - .01, seam + .01) > .5 * quietest(x, seam + .04, seam + .07)   # 단순 페이드면 거의 0까지 꺼진다
 
 
 def test_pieces_that_do_not_continue_each_other_both_close(mixer):
@@ -190,9 +190,9 @@ def test_hundreds_of_pieces_still_export(mixer):
 
 
 def test_fade_shrinks_for_tiny_pieces():
-    assert media.layer_fades(1) == 'afade=in:st=0.0000:d=0.0050,afade=out:st=0.9950:d=0.0050'
-    assert media.layer_fades(.006) == 'afade=in:st=0.0000:d=0.0030,afade=out:st=0.0030:d=0.0030'
-    assert media.layer_fades(1, .025, 1.025) == 'afade=in:st=0.0250:d=0.0050,afade=out:st=1.0250:d=0.0050'
+    assert media.layer_fades(1) == 'afade=in:d=0.0050,afade=out:st=0.9950:d=0.0050'
+    assert media.layer_fades(.006) == 'afade=in:d=0.0030,afade=out:st=0.0030:d=0.0030'
+    assert media.layer_fades(1, True) == 'afade=in:d=0.0050,afade=out:st=1.0000:d=0.0050'
 
 
 @pytest.mark.parametrize('speed', [1, 1.3])
