@@ -304,7 +304,7 @@ def render(ident, payload):
             check_cancel(ident)
             asset = db.get_asset(clip['asset_id'])
             visual = db.get_asset(clip['visual_asset_id']) if clip.get('visual_asset_id') else None
-            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, frames, 'sync-v4'], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([clip, state.get('fps', 30), state.get('quality', 'standard'), preview, frames, 'sync-v5'], sort_keys=True).encode()).hexdigest()
             piece = work / f'{key}.mp4'
             clip_length = timeline.clip_length(clip)
             if not piece.exists():

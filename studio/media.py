@@ -16,8 +16,10 @@ class Cancelled(Exception):
 
 
 
-# 노이즈 제거: 웅웅거림(80Hz 아래)을 걷어 내고 바닥 잡음을 줄인다(목소리는 유지)
-DENOISE = 'highpass=f=80,afftdn=nr=12:nf=-40:tn=1'
+# 노이즈 제거: 웅웅거림(80Hz 아래)을 걷어 내고 바닥 잡음을 줄인다(목소리는 유지).
+# afftdn은 소리를 1200샘플(48k에서 0.025초) 늦게 내보내고 그만큼 끝을 버린다(FFmpeg 6.1·9.0.2 실측). 뒤를 미리 채우고
+# 늦은 만큼 앞을 잘라, 시간 위치와 길이를 노이즈 제거를 끈 소리와 똑같이 맞춘다. 48k 소리에만 건다(늦는 샘플 수가 달라진다).
+DENOISE = 'apad=pad_len=1200,highpass=f=80,afftdn=nr=12:nf=-40:tn=1,atrim=start_sample=1200,asetpts=PTS-STARTPTS'
 
 def probe(path, allow_audio=False):
     result = subprocess.run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
@@ -161,8 +163,9 @@ def render_piece(source, clip, metadata, output, work, fps, quality, preview, ca
         args += ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']
     audio_map = '0:a:0' if metadata['has_audio'] else ('2:a:0' if visual_source else '1:a:0')
     mono = speed != 1 and metadata['has_audio'] and is_dual_mono(source)
-    audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed, mono)},' if speed != 1 else '') + f'aresample=48000:async=1:first_pts=0,apad,afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
-                    + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')
+    audio_filter = ((f'asetpts=PTS-STARTPTS,{tempo_filter(speed, mono)},' if speed != 1 else '') + 'aresample=48000:async=1:first_pts=0,apad'
+                    + (',' + DENOISE if clip.get('denoise') and not clip.get('mute') else '')   # 페이드보다 먼저: 컷 앞뒤가 정확히 0에서 열리고 닫힌다
+                    + f',afade=t=in:d=0.005,afade=t=out:st={max(0, length - .005)}:d=0.005'
                     + (',volume=0' if clip.get('mute') else (f",volume={float(clip.get('volume', 1)):.3f}" if clip.get('volume', 1) != 1 else '')))   # 오디오를 추출해 레이어로 뺀 구간은 소리 끔, 그 밖에는 구간 소리 크기
     # 원하는 프레임 수의 반 프레임 앞에서 끊으면 정확히 frames장이 나온다. 원본이 먼저 끝나면 마지막 화면으로 채운다.
     exact = f',tpad=stop_mode=clone:stop_duration=1,setpts=N/({fps}*TB)' if frames else ''
@@ -341,16 +344,14 @@ LAYER_FADE = .005
 # 조각 소리는 원본을 이만큼 더 읽고 끝은 페이드로 닫는다. atempo는 끝을 덜 내보내서(0.25배 0.073초, 0.56배 0.018초)
 # 딱 맞게 읽으면 페이드 아웃이 걸리기 전에 소리가 뚝 끊긴다.
 LAYER_TAIL = .2
-# 노이즈 제거(afftdn, 48k)를 거친 소리는 이만큼 늦게 시작한다(실측 1200샘플). 페이드도 실제 소리가 시작되는 자리에 건다.
-DENOISE_LAG = .025
 
 
-def layer_fades(length, opens=0., closes=None):
-    """레이어 소리의 페이드 인/아웃 필터. length는 편집본 위 길이(배속 반영), opens는 소리가 실제로 시작하는 자리.
-    closes는 같은 원본이 바로 이어지는 조각이 뒤에 있을 때 그 소리가 시작하는 자리: 거기까지 소리를 이어 가다가,
-    뒤 조각이 같은 소리로 커지는 동안 줄인다. 겹친 두 페이드의 합이 1이라 이음새에서 소리가 푹 꺼지지 않는다."""
+def layer_fades(length, continues=False):
+    """레이어 소리의 페이드 인/아웃 필터. length는 편집본 위 길이(배속 반영).
+    continues는 같은 원본이 바로 이어지는 조각이 뒤에 있을 때: 끝까지 소리를 이어 가다가, 뒤 조각이 같은 소리로
+    커지는 동안 줄인다. 겹친 두 페이드의 합이 1이라 이음새에서 소리가 푹 꺼지지 않는다."""
     fade = min(LAYER_FADE, length / 2)
-    return f'afade=in:st={opens:.4f}:d={fade:.4f},afade=out:st={length - fade if closes is None else closes:.4f}:d={fade:.4f}'
+    return f'afade=in:d={fade:.4f},afade=out:st={length if continues else length - fade:.4f}:d={fade:.4f}'
 
 
 _GRAPH_SCRIPT = []
@@ -386,7 +387,6 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
         length = min((layer['end'] - layer['start']) / speed, total - layer['at'])   # 편집본 위 길이
         if length > 1 / fps:
             pieces.append((layer, speed, length, bool(layer['metadata'].get('has_audio')) and not layer.get('mute')))
-    lag = lambda piece: DENOISE_LAG if piece.get('denoise') else 0.
     for layer, speed, length, heard in pieces:
         meta = layer['metadata']
         index += 1
@@ -401,13 +401,12 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
             graph.append(f"{video}[lv{index}]overlay=eof_action=pass:enable='between(t,{at:.3f},{at + length:.3f})'[v{index}]")
             video = f'[v{index}]'
         if heard:
-            closes = next((length + lag(after) for after, _, _, after_heard in pieces
-                           if after_heard and after['source'] == layer['source'] and abs(after['start'] - layer['end']) < .001
-                           and abs(after['at'] - at - length) < .001), None)   # 같은 원본이 바로 이어지는 조각
+            continues = any(after_heard and after['source'] == layer['source'] and abs(after['start'] - layer['end']) < .001
+                            and abs(after['at'] - at - length) < .001 for after, _, _, after_heard in pieces)   # 같은 원본이 바로 이어지는 조각
             delay = int(round(at * 1000))
             tempo = (',' + tempo_filter(speed, is_dual_mono(layer['source']))) if speed != 1 else ''
             clean = (',' + DENOISE) if layer.get('denoise') else ''
-            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},{layer_fades(length, lag(layer), closes)},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
+            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},{layer_fades(length, continues)},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
             audio.append(f'[la{index}]')
     if not index:
         return info
