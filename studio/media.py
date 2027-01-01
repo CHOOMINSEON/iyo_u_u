@@ -336,6 +336,40 @@ def speed_up(path, speed, work, cancelled=lambda: False, quality='standard', los
     return probe(path)
 
 
+# 소리 줄 조각의 앞뒤를 이만큼 부드럽게 열고 닫는다(음절 중간에서 나눠도 '틱' 소리가 나지 않게). render_piece의 컷 페이드와 같은 길이.
+LAYER_FADE = .005
+# 조각 소리는 원본을 이만큼 더 읽고 끝은 페이드로 닫는다. atempo는 끝을 덜 내보내서(0.25배 0.073초, 0.56배 0.018초)
+# 딱 맞게 읽으면 페이드 아웃이 걸리기 전에 소리가 뚝 끊긴다.
+LAYER_TAIL = .2
+# 노이즈 제거(afftdn, 48k)를 거친 소리는 이만큼 늦게 시작한다(실측 1200샘플). 페이드도 실제 소리가 시작되는 자리에 건다.
+DENOISE_LAG = .025
+
+
+def layer_fades(length, opens=0., closes=None):
+    """레이어 소리의 페이드 인/아웃 필터. length는 편집본 위 길이(배속 반영), opens는 소리가 실제로 시작하는 자리.
+    closes는 같은 원본이 바로 이어지는 조각이 뒤에 있을 때 그 소리가 시작하는 자리: 거기까지 소리를 이어 가다가,
+    뒤 조각이 같은 소리로 커지는 동안 줄인다. 겹친 두 페이드의 합이 1이라 이음새에서 소리가 푹 꺼지지 않는다."""
+    fade = min(LAYER_FADE, length / 2)
+    return f'afade=in:st={opens:.4f}:d={fade:.4f},afade=out:st={length - fade if closes is None else closes:.4f}:d={fade:.4f}'
+
+
+_GRAPH_SCRIPT = []
+
+
+def graph_args(graph, work):
+    """필터가 길면 파일로 넘긴다. 윈도우는 명령줄이 32,767자까지라, 소리 조각이 140개쯤 되면 ffmpeg가 아예 켜지지 않는다."""
+    if len(graph) < 8000:
+        return ['-filter_complex', graph]
+    if not _GRAPH_SCRIPT:   # 파일로 넘기는 옵션 이름이 FFmpeg 6까지와 그 뒤가 다르다(한 번만 확인)
+        text = subprocess.run(['ffmpeg', '-hide_banner', '-h', 'full'], capture_output=True, timeout=30,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0).stdout
+        _GRAPH_SCRIPT.append('-filter_complex_script' if b'-filter_complex_script' in text else '-/filter_complex')
+    file = Path(work) / 'layers-graph.txt'
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(graph, encoding='utf-8')
+    return [_GRAPH_SCRIPT[0], file]
+
+
 def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: False, lossless=False):
     """편집본(path) 위에 레이어를 얹는다. 영상 레이어는 화면 전체를 덮고(줄 번호가 클수록 위), 소리는 섞는다.
     layers: [{'source', 'metadata', 'start', 'end', 'at', 'track', 'volume', 'frame', 'mute'}] (편집본 기준 at)"""
@@ -346,27 +380,34 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
     args, graph, video, audio, index = ['-protocol_whitelist', 'file,pipe', '-i', str(path)], [], '[0:v]', [], 0
     if info.get('has_audio'):
         audio.append('[0:a]')
+    pieces = []
     for layer in layers:
-        meta = layer['metadata']
         speed = float(layer.get('speed', 1) or 1)
         length = min((layer['end'] - layer['start']) / speed, total - layer['at'])   # 편집본 위 길이
-        if length <= 1 / fps:
-            continue
+        if length > 1 / fps:
+            pieces.append((layer, speed, length, bool(layer['metadata'].get('has_audio')) and not layer.get('mute')))
+    lag = lambda piece: DENOISE_LAG if piece.get('denoise') else 0.
+    for layer, speed, length, heard in pieces:
+        meta = layer['metadata']
         index += 1
-        args += ['-ss', f"{layer['start']:.3f}", '-t', f'{length * speed:.3f}', '-i', str(layer['source'])]
+        args += ['-ss', f"{layer['start']:.3f}", '-t', f'{length * speed + (LAYER_TAIL if heard else 0):.3f}', '-i', str(layer['source'])]
         at = layer['at']
         if meta.get('has_video', True) and not layer.get('audio_only'):   # 오디오 추출 레이어는 소리만
             frame = dict(layer.get('frame') or {})
             if frame.get('mode') == 'blur':
                 frame['mode'] = 'fit'
-            graph.append(f'[{index}:v]{frame_filter(meta, frame, width, height, fps)},setpts=(PTS-STARTPTS)/{speed:.6f}+{at:.3f}/TB[lv{index}]')
+            shown = f'trim=duration={length * speed:.3f},' if heard else ''   # 소리 때문에 더 읽은 만큼은 화면에서 뺀다(-t처럼 첫 프레임부터 잰다)
+            graph.append(f'[{index}:v]{shown}{frame_filter(meta, frame, width, height, fps)},setpts=(PTS-STARTPTS)/{speed:.6f}+{at:.3f}/TB[lv{index}]')
             graph.append(f"{video}[lv{index}]overlay=eof_action=pass:enable='between(t,{at:.3f},{at + length:.3f})'[v{index}]")
             video = f'[v{index}]'
-        if meta.get('has_audio') and not layer.get('mute'):
+        if heard:
+            closes = next((length + lag(after) for after, _, _, after_heard in pieces
+                           if after_heard and after['source'] == layer['source'] and abs(after['start'] - layer['end']) < .001
+                           and abs(after['at'] - at - length) < .001), None)   # 같은 원본이 바로 이어지는 조각
             delay = int(round(at * 1000))
             tempo = (',' + tempo_filter(speed, is_dual_mono(layer['source']))) if speed != 1 else ''
             clean = (',' + DENOISE) if layer.get('denoise') else ''
-            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
+            graph.append(f"[{index}:a]aresample=48000,asetpts=PTS-STARTPTS{tempo}{clean},{layer_fades(length, lag(layer), closes)},adelay={delay}:all=1,volume={float(layer.get('volume', 1)):.3f}[la{index}]")
             audio.append(f'[la{index}]')
     if not index:
         return info
@@ -383,7 +424,7 @@ def compose_layers(path, layers, work, fps, quality, preview, cancelled=lambda: 
     elif audio:
         maps += ['-map', '0:a:0', '-c:a', 'copy']
     out = path.with_name(path.stem + '.layers.mp4')
-    run_ffmpeg(args + (['-filter_complex', ';'.join(graph)] if graph else []) + maps +
+    run_ffmpeg(args + (graph_args(';'.join(graph), work) if graph else []) + maps +
                ['-t', f'{total:.3f}', '-movflags', '+faststart'] + (['-f', 'mov'] if lossless else []) + [out], work, cancelled)
     out.replace(path)
     return probe(path)
